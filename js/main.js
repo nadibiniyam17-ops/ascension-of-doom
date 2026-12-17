@@ -1,0 +1,923 @@
+// Game shell: input, menus, HUD, saving, platform services and the frame loop.
+import { buildLevel } from './level.js';
+import { createEndless } from './endless.js';
+import { artReady } from './art.js';
+import { createWorld, respawn, step, windStrength, CFG, STEP } from './sim.js';
+import { view, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
+import * as audio from './audio.js';
+import * as G from './gear.js';
+import { CIRCUIT, Race, PACES, prizeFor, sanitizeCircuit, FIELD } from './race.js';
+import * as D from './ui-doom.js';
+
+const og = window.OpenGame?.og ?? null;
+const canvas = document.getElementById('game');
+const ctx = initRender(canvas);
+const normalLevel = buildLevel();
+let level = normalLevel;
+const SAVE_KEY = 'ascension-of-doom-save';
+const OLD_KEY = 'skyreef-ascent-save';
+const GHOST_HZ = 10;
+
+// ---------- Save ----------
+const save = { sound: true, quality: 'auto', run: null, best: {}, ghost: {}, height: 0,
+  embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal',
+  // Screen shake starts off for people whose system asks for reduced motion.
+  shake: !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) };
+try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || localStorage.getItem(OLD_KEY)) || {}); } catch { /* fresh start */ }
+// Whatever came out of storage, the gear and circuit parts are put right before anything reads them.
+save.gear = G.sanitize(save.gear);
+{
+  const owned = {};
+  for (const r of G.RELICS) owned[r.id] = Math.max(0, Math.min(3, (save.relics && save.relics[r.id]) | 0));
+  save.relics = owned;
+  if (!save.relic || !owned[save.relic]) save.relic = null;
+}
+save.embers = Math.max(0, save.embers | 0);
+save.circuit = sanitizeCircuit(save.circuit);
+if (!PACES.some((p) => p.id === save.pace)) save.pace = 'normal';
+function persist() {
+  try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage may be blocked */ }
+}
+
+// ---------- State ----------
+let world = createWorld(level);
+let mode = 'title'; // title | circuit | garage | grid | play | pause | win | over | results
+let page = 'main';  // title screen page: main | solo | settings
+let race = null;    // the race being run, if any
+let raceIndex = 0;
+let sum = null;     // how the last race ended
+let goT = 0;
+let countStep = -1;
+let selected = 0;
+let hostPaused = false;
+let shake = 0;
+let toast = '';
+let toastTime = 0;
+let record = [];
+let recordNext = 0;
+let newBest = false;
+let showStats = false;
+let runHeight = 0;
+let zoneName = -1;
+const ghostPos = { x: 0, y: 0 };
+const ZONE_NAMES = ['Morning Reef', 'Sunset Gardens', 'Storm Crown'];
+
+// ---------- Sizing ----------
+const QUALITY = [1, 0.85, 0.72, 0.6];
+let qualityStep = save.quality === 'low' ? 3 : 0;
+function resize() {
+  const cssW = Math.max(320, window.innerWidth);
+  const cssH = Math.max(240, window.innerHeight);
+  const dpr = window.devicePixelRatio || 1;
+  // Draw a fixed budget of pixels however dense or large the screen is.
+  const scale = Math.min(dpr, Math.sqrt((1600 * 900) / (cssW * cssH))) * QUALITY[qualityStep];
+  canvas.width = Math.round(cssW * scale);
+  canvas.height = Math.round(cssH * scale);
+  const aspect = cssW / cssH;
+  view.h = 720;
+  view.w = 720 * aspect;
+  if (view.w < 960) { view.w = 960; view.h = 960 / aspect; }
+  view.k = canvas.width / view.w;
+  buildSprites(world, level);
+  updateCamera(world, 1, 0, true);
+}
+let resizeTimer = 0;
+window.addEventListener('resize', () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(resize, 120);
+});
+
+// ---------- Input ----------
+const keys = new Set();
+const mouse = { x: 0, y: 0, down: false, used: false };
+const pad = { left: false, right: false, up: false, down: false, jump: false, hook: false, start: false, ability: false, back: false };
+const input = { left: false, right: false, up: false, down: false, jumpHeld: false, jumpPressed: false,
+  hookHeld: false, hookPressed: false, aimActive: false, aimX: 0, aimY: 0,
+  grab: true };   // a person may climb a ledge; rivals' inputs never carry this
+let jumpEdge = false;
+let hookEdge = false;
+let abilityEdge = false;
+
+const JUMP = ['Space'];
+const HOOK = ['KeyE', 'KeyJ', 'KeyK'];
+const ABILITY = ['KeyQ', 'ShiftLeft', 'ShiftRight'];
+const any = (list) => list.some((c) => keys.has(c));
+
+window.addEventListener('keydown', (e) => {
+  if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'F3') e.preventDefault();
+  audio.unlock();
+  if (e.repeat) return;
+  keys.add(e.code);
+  if (e.code === 'F3' || e.code === 'Backquote') { showStats = !showStats; return; }
+  if (e.code === 'KeyM') { toggleSound(); return; }
+  if (mode === 'play') {
+    if (JUMP.includes(e.code)) jumpEdge = true;
+    if (HOOK.includes(e.code)) { hookEdge = true; mouse.used = false; }
+    if (ABILITY.includes(e.code)) abilityEdge = true;
+    if (e.code === 'Escape' || e.code === 'KeyP') setMode('pause');
+    if (e.code === 'KeyR' && !world.endless) toCamp();
+  } else if (mode === 'circuit' || mode === 'garage') {
+    uiKey(e.code);
+  } else if (mode === 'grid') {
+    if (e.code === 'Escape') { race = null; setMode('circuit'); }
+  } else {
+    const items = menuItems();
+    if (!items.length) return;
+    if (e.code === 'Escape' && mode === 'title' && page !== 'main') { page = 'main'; selected = 0; audio.sfx('ui'); }
+    else if (e.code === 'ArrowUp' || e.code === 'KeyW') { selected = (selected + items.length - 1) % items.length; audio.sfx('ui'); }
+    else if (e.code === 'ArrowDown' || e.code === 'KeyS') { selected = (selected + 1) % items.length; audio.sfx('ui'); }
+    else if (e.code === 'Enter' || e.code === 'Space') choose(selected);
+    else if (e.code === 'Escape' && mode === 'results') openCircuit();
+    else if ((e.code === 'Escape' || e.code === 'KeyP') && mode === 'pause') setMode('play');
+  }
+});
+window.addEventListener('keyup', (e) => keys.delete(e.code));
+window.addEventListener('blur', () => {
+  keys.clear();
+  mouse.down = false;
+  if (mode === 'play') setMode('pause');
+});
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && mode === 'play') setMode('pause');
+  audio.suspend(document.hidden);
+});
+
+function pointer(e) {
+  const r = canvas.getBoundingClientRect();
+  mouse.x = ((e.clientX - r.left) / r.width) * view.w;
+  mouse.y = ((e.clientY - r.top) / r.height) * view.h;
+}
+canvas.addEventListener('pointermove', (e) => {
+  pointer(e);
+  mouse.used = true;
+  if (mode === 'circuit') { const r = D.hit(mouse.x, mouse.y); if (r && r.kind === 'race') D.ui.sel = r.i; }
+  else if (mode === 'garage') { const r = D.hit(mouse.x, mouse.y); if (r && r.kind === 'row' && D.ui.row !== r.i) { D.ui.row = r.i; D.ui.path = 0; } }
+  else if (mode !== 'play') {
+    const i = hitButton();
+    if (i >= 0) selected = i;
+  }
+});
+canvas.addEventListener('pointerdown', (e) => {
+  e.preventDefault();
+  window.focus();
+  audio.unlock();
+  pointer(e);
+  mouse.used = true;
+  if (e.button !== 0) return;
+  if (mode === 'play') {
+    mouse.down = true;
+    hookEdge = true;
+  } else if (mode === 'circuit') applyUi(D.circuitClick(D.hit(mouse.x, mouse.y), uiEnv()));
+  else if (mode === 'garage') applyUi(D.garageClick(D.hit(mouse.x, mouse.y), uiEnv()));
+  else {
+    const i = hitButton();
+    if (i >= 0) choose(i);
+  }
+});
+window.addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; });
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+function pollPad() {
+  const g = navigator.getGamepads?.()[0];
+  if (!g) return;
+  const b = (i) => !!g.buttons[i]?.pressed;
+  const jump = b(0);
+  const hook = b(2) || b(5) || b(7);
+  const start = b(9);
+  const ability = b(3);
+  const back = b(1);
+  const left = g.axes[0] < -0.35 || b(14);
+  const right = g.axes[0] > 0.35 || b(15);
+  const up = g.axes[1] < -0.45 || b(12);
+  const down = g.axes[1] > 0.45 || b(13);
+  if (mode === 'play') {
+    if (jump && !pad.jump) jumpEdge = true;
+    if (hook && !pad.hook) { hookEdge = true; mouse.used = false; }
+    if (start && !pad.start) setMode('pause');
+    if (ability && !pad.ability) abilityEdge = true;
+  } else if (mode === 'circuit' || mode === 'garage') {
+    if (up && !pad.up) uiKey('ArrowUp');
+    if (down && !pad.down) uiKey('ArrowDown');
+    if (left && !pad.left) uiKey('ArrowLeft');
+    if (right && !pad.right) uiKey('ArrowRight');
+    if (jump && !pad.jump) { audio.unlock(); uiKey('Enter'); }
+    if (back && !pad.back) uiKey('Escape');
+    if (ability && !pad.ability) uiKey('KeyE');
+  } else if (mode === 'grid') {
+    if (back && !pad.back) { race = null; setMode('circuit'); }
+  } else {
+    const n = menuItems().length;
+    if (!n) return;
+    if (up && !pad.up) selected = (selected + n - 1) % n;
+    if (down && !pad.down) selected = (selected + 1) % n;
+    if (jump && !pad.jump) { audio.unlock(); choose(selected); }
+    else if (start && !pad.start && mode === 'pause') setMode('play');
+  }
+  Object.assign(pad, { left, right, up, down, jump, hook, start, ability, back });
+}
+
+function readInput() {
+  input.left = keys.has('KeyA') || keys.has('ArrowLeft') || pad.left;
+  input.right = keys.has('KeyD') || keys.has('ArrowRight') || pad.right;
+  input.up = keys.has('KeyW') || keys.has('ArrowUp') || pad.up;
+  input.down = keys.has('KeyS') || keys.has('ArrowDown') || pad.down;
+  input.jumpHeld = any(JUMP) || pad.jump;
+  input.hookHeld = mouse.down || any(HOOK) || pad.hook;
+  input.jumpPressed = jumpEdge;
+  input.hookPressed = hookEdge;
+  input.abilityPressed = abilityEdge;
+  input.aimActive = mouse.used;
+  input.aimX = mouse.x + view.camX;
+  input.aimY = mouse.y + view.camY;
+}
+
+// ---------- Menus ----------
+function menuItems() {
+  const sound = `Sound: ${save.sound ? 'on' : 'off'}`;
+  const gfx = `Graphics: ${save.quality === 'low' ? 'fast' : 'auto'}`;
+  const shk = `Screen shake: ${save.shake ? 'on' : 'off'}`;
+  if (mode === 'title') {
+    if (page === 'solo') {
+      const list = [];
+      if (save.run) list.push({ id: 'continue', label: `Continue (camp ${save.run.camp}${save.run.hard ? ', hard' : ''})` });
+      list.push({ id: 'new', label: save.run ? 'New climb' : 'Start climbing' });
+      list.push({ id: 'hard', label: 'Hard climb (no camps)' });
+      list.push({ id: 'endless', label: save.endlessBest ? `Endless climb (best ${save.endlessBest} m)` : 'Endless climb' });
+      list.push({ id: 'back', label: 'Back' });
+      return list;
+    }
+    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'back', label: 'Back' }];
+    return [
+      { id: 'race', label: 'Race the Circuit' },
+      { id: 'garage', label: 'Gear Workshop' },
+      { id: 'solo', label: 'Solo climbs' },
+      { id: 'settings', label: 'Settings' },
+    ];
+  }
+  if (mode === 'pause') {
+    return [
+      { id: 'resume', label: 'Resume' },
+      { id: 'camp', label: world.endless || world.hard ? 'Restart climb' : 'Back to camp (R)' },
+      { id: 'sound', label: sound },
+      { id: 'gfx', label: gfx },
+      { id: 'shake', label: shk },
+      { id: 'full', label: 'Fullscreen' },
+      { id: race ? 'forfeit' : 'title', label: race ? 'Leave the race' : 'Quit to title' },
+    ];
+  }
+  if (mode === 'win') return [{ id: 'new', label: 'Climb again' }, { id: 'title', label: 'Title screen' }];
+  if (mode === 'over') return [{ id: 'endless', label: 'Climb again' }, { id: 'title', label: 'Title screen' }];
+  if (mode === 'results') {
+    const list = [{ id: 'again', label: 'Race again' }];
+    if (sum && raceIndex + 1 < CIRCUIT.length && raceIndex + 1 < save.circuit.unlocked) list.push({ id: 'next', label: 'Next race' });
+    list.push({ id: 'garage', label: 'Gear workshop' }, { id: 'circuit', label: 'The circuit' });
+    return list;
+  }
+  return [];
+}
+
+const BUTTON = { w: 340, h: 44, gap: 10 };
+function buttonRect(i, n) {
+  if (mode === 'results') {
+    // A row along the bottom, under the results panel.
+    const w = 200;
+    const gap = 12;
+    const total = n * w + (n - 1) * gap;
+    return { x: view.w / 2 - total / 2 + i * (w + gap), y: view.h - 76, w, h: BUTTON.h };
+  }
+  const block = n * (BUTTON.h + BUTTON.gap);
+  // The pause list starts at a fixed spot under its heading, however many rows it has.
+  const base = mode === 'title' ? view.h * 0.47 : mode === 'pause' ? view.h * 0.5 - 140 : view.h * 0.5 - block / 2 + 130;
+  return { x: view.w / 2 - BUTTON.w / 2, y: Math.min(base, view.h - block - 78) + i * (BUTTON.h + BUTTON.gap), w: BUTTON.w, h: BUTTON.h };
+}
+const buttonTop = (i, n) => buttonRect(i, n).y;
+function hitButton() {
+  const n = menuItems().length;
+  for (let i = 0; i < n; i++) {
+    const r = buttonRect(i, n);
+    if (mouse.x >= r.x && mouse.x <= r.x + r.w && mouse.y >= r.y && mouse.y <= r.y + r.h) return i;
+  }
+  return -1;
+}
+
+function choose(i) {
+  const item = menuItems()[i];
+  if (!item) return;
+  audio.sfx('ui');
+  switch (item.id) {
+    case 'race': openCircuit(); break;
+    case 'garage': D.ui.from = mode === 'results' ? 'circuit' : 'title'; setMode('garage'); break;
+    case 'solo': page = 'solo'; selected = 0; break;
+    case 'settings': page = 'settings'; selected = 0; break;
+    case 'back': page = 'main'; selected = 0; break;
+    case 'again': startRace(raceIndex); break;
+    case 'next': startRace(raceIndex + 1); break;
+    case 'circuit': openCircuit(); break;
+    case 'forfeit': race = null; openCircuit(); break;
+    case 'continue': startRun(save.run.hard, save.run); break;
+    case 'new': startRun(mode === 'win' && world.hard, null); break;
+    case 'hard': startRun(true, null); break;
+    case 'endless': startEndless(); break;
+    case 'resume': setMode('play'); break;
+    case 'camp':
+      if (world.endless) startEndless();
+      else { toCamp(); setMode('play'); }
+      break;
+    case 'sound': toggleSound(); break;
+    case 'shake': save.shake = !save.shake; persist(); break;
+    case 'full': og?.fullscreen?.request?.(); if (!og) document.documentElement.requestFullscreen?.(); break;
+    case 'title': page = 'main'; setMode('title'); break;
+    case 'gfx':
+      save.quality = save.quality === 'low' ? 'auto' : 'low';
+      qualityStep = save.quality === 'low' ? 3 : 0;
+      persist();
+      resize();
+      break;
+  }
+}
+
+// What the circuit and workshop screens draw with, and how their answers are acted on.
+let envCache = null;
+function uiEnv() {
+  return envCache || (envCache = { ctx, view, text, save, font: FONT });
+}
+function uiKey(code) {
+  applyUi(mode === 'circuit' ? D.circuitKey(code, uiEnv()) : D.garageKey(code, uiEnv()));
+}
+function applyUi(res) {
+  if (!res) return;
+  if (res.sound) audio.sfx(res.sound);
+  if (res.persist) persist();
+  if (res.go !== undefined) startRace(res.go);
+  else if (res.garage) { D.ui.from = 'circuit'; setMode('garage'); }
+  else if (res.back) {
+    if (mode === 'garage' && D.ui.from === 'circuit') openCircuit();
+    else { page = 'main'; setMode('title'); }
+  }
+}
+
+function openCircuit() {
+  race = null;
+  level = normalLevel;
+  setEndlessView(false);
+  D.ui.sel = Math.max(0, Math.min(save.circuit.unlocked, CIRCUIT.length) - 1);
+  setMode('circuit');
+}
+
+function setMode(m) {
+  mode = m;
+  selected = 0;
+  if (m === 'title') race = null;
+  keys.clear();
+  mouse.down = false;
+  jumpEdge = hookEdge = abilityEdge = false;
+}
+
+function toggleSound() {
+  save.sound = !save.sound;
+  audio.setMuted(!save.sound);
+  persist();
+}
+
+// ---------- Runs ----------
+function startRun(hard, resume) {
+  if (level !== normalLevel) {
+    level = normalLevel;
+    setEndlessView(false);
+  }
+  world = createWorld(level, hard);
+  record = [];
+  if (resume) {
+    respawn(world, resume.camp);
+    world.time = resume.time;
+    record = resume.record ? resume.record.slice() : [];
+  } else {
+    save.run = null;
+    persist();
+  }
+  recordNext = world.time;
+  newBest = false;
+  runHeight = 0;
+  zoneName = -1;
+  resetScarf(world.player.x, world.player.y);
+  updateCamera(world, 1, 0, true);
+  setMode('play');
+}
+
+function startEndless() {
+  const e = createEndless((Math.random() * 1e9) >>> 0);
+  level = e.level;
+  setEndlessView(true);
+  world = createWorld(level, false);
+  e.attach(world);
+  record = [];
+  newBest = false;
+  runHeight = 0;
+  zoneName = -1;
+  buildSprites(world, level);
+  resetScarf(world.player.x, world.player.y);
+  updateCamera(world, 1, 0, true);
+  setMode('play');
+}
+
+function startRace(i) {
+  raceIndex = Math.max(0, Math.min(CIRCUIT.length - 1, i));
+  const def = CIRCUIT[raceIndex];
+  const pace = PACES.find((q) => q.id === save.pace) || PACES[1];
+  race = new Race(def, save, pace.mul);
+  level = race.level;
+  setEndlessView(false);
+  world = race.world;
+  record = [];
+  sum = null;
+  newBest = false;
+  runHeight = 0;
+  zoneName = -1;
+  goT = 0;
+  countStep = -1;
+  buildSprites(world, level);
+  resetScarf(world.player.x, world.player.y);
+  updateCamera(world, 1, 0, true);
+  setMode('grid');
+}
+
+function finishRace() {
+  const def = race.def;
+  const dnf = !!race.dnf;
+  const place = race.place || FIELD;
+  const prior = save.circuit.results[def.id];
+  const firstWin = !dnf && place === 1 && !(prior && prior.won);
+  const prize = dnf ? 0 : prizeFor(def, place, save.circuit, save.gear);
+  const embers = race.collected;
+  const time = dnf ? 0 : race.playerT;
+  let unlocked = '';
+  const next = CIRCUIT[raceIndex + 1];
+  if (!dnf && place <= 2 && next && save.circuit.unlocked < raceIndex + 2) {
+    save.circuit.unlocked = raceIndex + 2;
+    unlocked = next.name;
+  }
+  const bestTime = prior && prior.time ? prior.time : 0;
+  const newBestTime = !dnf && (!bestTime || time < bestTime);
+  save.circuit.results[def.id] = {
+    place: prior ? Math.min(prior.place, place) : place,
+    time: dnf ? bestTime : newBestTime ? time : bestTime,
+    won: !!(prior && prior.won) || (!dnf && place === 1),
+  };
+  save.circuit.races++;
+  if (!dnf && place === 1) save.circuit.wins++;
+  save.embers += prize + embers;
+  persist();
+  sum = { place, prize, embers, emberBonus: race.emberMul > 1, firstWin, unlocked, newBest: newBestTime && !!bestTime, dnf };
+  if (!dnf) {
+    submit('race_wins', save.circuit.wins);
+    if (place === 1) award(`race-${def.id}`);
+  }
+  track('race_finished', { race: def.id, place, dnf });
+  if (!dnf && place === 1) emit(world.player.x, world.player.y - 40, 120, '#ffe27a', 480, 320, 7, 260);
+  setMode('results');
+}
+
+function endlessOver() {
+  runHeight = Math.max(runHeight, height());
+  newBest = runHeight > (save.endlessBest || 0);
+  if (newBest) save.endlessBest = runHeight;
+  persist();
+  if (runHeight > 5) submit('endless_height', runHeight);
+  track('endless_over', { height: runHeight });
+  shake = 14;
+  setMode('over');
+}
+
+function toCamp() {
+  respawn(world, world.hard ? 0 : world.checkpoint);
+  if (world.hard) { world.time = 0; record = []; recordNext = 0; }
+  resetScarf(world.player.x, world.player.y);
+  updateCamera(world, 1, 0, true);
+}
+
+function say(text, seconds = 2.6) {
+  toast = text;
+  toastTime = seconds;
+}
+
+const height = () => Math.max(0, Math.round((world.platforms[world.camps[0]].y - (world.player.y + CFG.h)) / 10));
+
+function submit(board, value) {
+  if (!og) return;
+  try { og.leaderboard(board).submit(value)?.catch?.(() => {}); } catch { /* offline */ }
+}
+function award(id) {
+  try { og?.achievements?.unlock?.(id)?.catch?.(() => {}); } catch { /* offline */ }
+}
+function track(name, props) {
+  try { og?.track?.(name, props); } catch { /* offline */ }
+}
+
+function reportHeight() {
+  if (runHeight > save.height) {
+    save.height = runHeight;
+    persist();
+  }
+  if (runHeight > 5) submit('height', runHeight);
+}
+
+function handle(ev) {
+  const p = world.player;
+  const x = p.x + CFG.w / 2;
+  const y = p.y + CFG.h;
+  audio.sfx(ev);
+  switch (ev) {
+    case 'ember': emit(x, p.y + 10, 5, '#ffcf6b', 120, -60, 3.5); break;
+    case 'dash': emit(x - p.face * 14, p.y + 18, 16, '#d8f6ff', 240, 0, 4); break;
+    case 'airhop': emit(x, y, 14, '#bff0ff', 160, 120, 4.5); break;
+    case 'brake': emit(x, p.y + 10, 40, '#ffe9b0', 360, 0, 5); shake = Math.max(shake, 4); say('The storm is driven back', 2.2); break;
+    case 'surge': emit(x, p.y + 6, 24, '#8ff0ff', 220, 0, 4); break;
+    case 'bolt': emit(x, p.y - 6, 20, '#fff2a8', 300, 0, 4); break;
+    case 'windsave': emit(x, p.y + 10, 60, '#7be0a6', 380, 200, 6, 160); shake = 10; say('Second wind! The storm is thrown back', 3); break;
+    case 'shock':
+    case 'struck': emit(x, p.y + 12, 18, '#fff2a8', 260, 300, 4); shake = Math.max(shake, 9); break;
+    case 'jump': emit(x, y, 6, '#fff', 90, 200, 4); break;
+    case 'climb': emit(x + p.face * 8, p.y + 4, 7, '#cfa877', 90, 260, 3); break;
+    case 'climbed': emit(x, y, 10, '#fdf1cf', 120, 300, 4); break;
+    case 'land': emit(x, y, 9, '#fdf1cf', 130, 300, 4); break;
+    case 'thud': emit(x, y, 20, '#fdf1cf', 210, 380, 5); shake = Math.max(shake, 5); audio.sfx('land'); break;
+    case 'hook': { const a = world.anchors[p.rope]; emit(a.x, a.y, 10, '#ffe27a', 200, 0, 4); break; }
+    case 'fling': emit(x, p.y + 18, 18, '#8ff0ff', 260, 0, 5); break;
+    case 'crumble': emit(x, y + 10, 16, '#cfa877', 170, 900, 6); break;
+    case 'snap': emit(x, p.y - 20, 14, '#ff9a70', 200, 800, 5); break;
+    case 'hit': emit(x, p.y + 16, 16, '#ff6b8a', 250, 600, 5); shake = 9; break;
+    case 'caught':
+      shake = 14;
+      say(world.hard ? 'The storm took you. Back to the start.' : 'Back to camp. Try again!');
+      if (world.hard) { world.time = 0; record = []; recordNext = 0; }
+      resetScarf(p.x, p.y);
+      updateCamera(world, 1, 0, true);
+      if (!race) reportHeight();
+      break;
+    case 'camp':
+      emit(x, y - 30, 50, '#ffd166', 320, 500, 6, 220);
+      say(world.hard ? 'Camp passed' : 'Camp reached: progress saved', 3);
+      if (!world.hard && !race) {
+        save.run = { camp: world.checkpoint, time: world.time, hard: false, record: record.slice() };
+        persist();
+      }
+      if (!race) {
+        award(`camp-${world.checkpoint}`);
+        track('camp_reached', { level: world.checkpoint });
+        reportHeight();
+      }
+      break;
+    case 'over': endlessOver(); break;
+    case 'summit':
+      if (race) { race.playerFinished(); finishRace(); } else win();
+      break;
+  }
+}
+
+function win() {
+  const key = world.hard ? 'hard' : 'normal';
+  const ms = Math.round(world.time * 1000);
+  newBest = !save.best[key] || ms < save.best[key];
+  if (newBest) {
+    save.best[key] = ms;
+    save.ghost[key] = record.slice();
+  }
+  save.run = null;
+  runHeight = height();
+  persist();
+  reportHeight();
+  submit(world.hard ? 'summit_time_hard' : 'summit_time', ms);
+  award('summit');
+  if (world.hard) award('summit-hard');
+  track('run_complete', { duration_ms: ms, mode: key });
+  emit(world.player.x, world.player.y - 40, 160, '#ffe27a', 520, 320, 7, 260);
+  setMode('win');
+}
+
+// ---------- Drawing UI (in view units) ----------
+const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+const FONT = 'system-ui, "Segoe UI", sans-serif';
+
+function text(str, x, y, size, color = '#fff', align = 'center', shadow = true) {
+  ctx.font = `800 ${size}px ${FONT}`;
+  ctx.textAlign = align;
+  if (shadow) {
+    ctx.fillStyle = 'rgba(20,12,40,0.65)';
+    ctx.fillText(str, x + 2, y + 3);
+  }
+  ctx.fillStyle = color;
+  ctx.fillText(str, x, y);
+}
+
+function drawButtons() {
+  const items = menuItems();
+  items.forEach((item, i) => {
+    const r = buttonRect(i, items.length);
+    const on = i === selected;
+    ctx.fillStyle = on ? '#ffd166' : 'rgba(25,18,45,0.78)';
+    ctx.fillRect(r.x, r.y, r.w, r.h);
+    text(item.label, r.x + r.w / 2, r.y + 29, 19, on ? '#2b2140' : '#fff', 'center', false);
+  });
+}
+
+function drawHud() {
+  const h = height();
+  text(`${h} m`, 24, 44, 32, '#fff', 'left');
+  text(fmt(world.time), 24, 72, 19, '#fff', 'left');
+  const best = save.best[world.hard ? 'hard' : 'normal'];
+  if (race) text(race.def.name, 24, 96, 15, '#ffe9b0', 'left');
+  else if (world.endless) text(`best ${save.endlessBest || 0} m`, 24, 96, 15, '#ffe9b0', 'left');
+  else if (best) text(`best ${fmt(best / 1000)}`, 24, 96, 15, '#ffe9b0', 'left');
+  if (world.storm.active) {
+    const gap = Math.max(0, Math.round((world.storm.y - world.player.y - CFG.h) / 10));
+    text(`storm ${gap} m below`, 24, 122, 16, gap < 18 ? '#ff8f8f' : '#cdd3ff', 'left');
+  }
+  if (!world.endless && !race) {
+    // Route bar.
+    const total = world.platforms[world.camps[0]].y - level.top;
+    const x = view.w - 30;
+    const y0 = view.h - 60;
+    const len = view.h - 160;
+    ctx.fillStyle = 'rgba(25,18,45,0.55)';
+    ctx.fillRect(x - 3, y0 - len, 6, len);
+    for (let c = 1; c < world.camps.length; c++) {
+      const f = (world.platforms[world.camps[0]].y - world.platforms[world.camps[c]].y) / total;
+      ctx.fillStyle = '#ffd166';
+      ctx.fillRect(x - 9, y0 - len * f - 2, 18, 4);
+    }
+    const me = Math.max(0, Math.min(1, (h * 10) / total));
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(x - 8, y0 - len * me - 5, 16, 10);
+  }
+  if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
+  if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
+  if (race) {
+    D.drawRaceHud(uiEnv(), race, mode);
+    if (goT > 0) {
+      ctx.globalAlpha = Math.min(1, goT * 2);
+      text('GO!', view.w / 2, view.h * 0.36, 110 + (0.8 - goT) * 30, '#9dff9d');
+      ctx.globalAlpha = 1;
+    }
+  }
+}
+
+function drawOverlay() {
+  const cx = view.w / 2;
+  if (mode === 'title') {
+    ctx.fillStyle = 'rgba(20,14,44,0.28)';
+    ctx.fillRect(0, 0, view.w, view.h);
+    text('THE ASCENSION OF DOOM', cx, view.h * 0.2, 58, '#fff');
+    text(page === 'solo' ? 'Climb it alone. No rivals, no gear.' : 'Race the rivals to the summit. Outclimb the storm.', cx, view.h * 0.2 + 40, 21, '#fdf1cf');
+    const wins = save.circuit.wins;
+    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : save.best.normal ? `Best summit ${fmt(save.best.normal / 1000)}` : save.height ? `Highest climb ${save.height} m` : '';
+    if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
+    drawButtons();
+    text('Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
+    text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
+    text('Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
+  } else if (mode === 'circuit') {
+    D.drawCircuit(uiEnv());
+  } else if (mode === 'garage') {
+    D.drawGarage(uiEnv());
+  } else if (mode === 'grid') {
+    D.drawCountdown(uiEnv(), race);
+    text('Esc  leave', cx, view.h - 20, 15, '#cdd3ff');
+  } else if (mode === 'results') {
+    D.drawResults(uiEnv(), race, sum);
+    drawButtons();
+  } else if (mode === 'pause') {
+    ctx.fillStyle = 'rgba(15,10,35,0.62)';
+    ctx.fillRect(0, 0, view.w, view.h);
+    text('PAUSED', cx, buttonTop(0, 6) - 30, 46);
+    drawButtons();
+  } else if (mode === 'over') {
+    ctx.fillStyle = 'rgba(15,10,35,0.55)';
+    ctx.fillRect(0, 0, view.w, view.h);
+    text('THE STORM GOT YOU', cx, view.h * 0.26, 46, '#ffb4b4');
+    text(`You climbed ${runHeight} m`, cx, view.h * 0.26 + 54, 30);
+    text(newBest ? 'New best!' : `Best ${save.endlessBest || 0} m`, cx, view.h * 0.26 + 90, 19, '#fdf1cf');
+    drawButtons();
+  } else if (mode === 'win') {
+    ctx.fillStyle = 'rgba(15,10,35,0.5)';
+    ctx.fillRect(0, 0, view.w, view.h);
+    text('YOU REACHED THE SKYHEART', cx, view.h * 0.26, 44, '#ffe27a');
+    text(`Time ${fmt(world.time)}${world.hard ? '  (hard)' : ''}`, cx, view.h * 0.26 + 52, 28);
+    text(newBest ? 'New best! Your ghost will run with you next time.' : `Best ${fmt(save.best[world.hard ? 'hard' : 'normal'] / 1000)}`, cx, view.h * 0.26 + 88, 18, '#fdf1cf');
+    drawButtons();
+  }
+}
+
+// ---------- Frame loop ----------
+let last = performance.now();
+let acc = 0;
+const frames = new Float32Array(240);
+let frameAt = 0;
+let frameCount = 0;
+let windowSum = 0;
+let windowN = 0;
+let slowWindows = 0;
+let readySent = false;
+let stepTime = 0;
+let ambientTime = 3;
+
+function ghostAt(time) {
+  const g = save.ghost[world.hard ? 'hard' : 'normal'];
+  if (world.endless || race || !g || mode !== 'play') return null;
+  const f = time * GHOST_HZ;
+  const i = Math.floor(f);
+  if (i * 2 + 3 >= g.length) return null;
+  const u = f - i;
+  ghostPos.x = g[i * 2] + (g[i * 2 + 2] - g[i * 2]) * u;
+  ghostPos.y = g[i * 2 + 1] + (g[i * 2 + 3] - g[i * 2 + 1]) * u;
+  return ghostPos;
+}
+
+function adapt(ms) {
+  if (mode !== 'play' || save.quality !== 'auto' || ms > 250) return;
+  windowSum += ms;
+  if (++windowN < 90) return;
+  slowWindows = windowSum / windowN > 21 ? slowWindows + 1 : 0;
+  windowSum = windowN = 0;
+  if (slowWindows >= 3 && qualityStep < QUALITY.length - 1) {
+    qualityStep++;
+    slowWindows = 0;
+    resize();
+    say('Lowered resolution to keep things smooth');
+  }
+}
+
+function frame(now) {
+  requestAnimationFrame(frame);
+  const ms = now - last;
+  last = now;
+  frames[frameAt] = ms;
+  frameAt = (frameAt + 1) % frames.length;
+  frameCount++;
+  const dt = Math.min(0.1, Math.max(0, ms / 1000));
+  pollPad();
+
+  const frozen = hostPaused || document.hidden;
+  let alpha = 1;
+  if (mode === 'play' && !frozen) {
+    acc += dt;
+    while (acc >= STEP && mode === 'play') {
+      readInput();
+      step(world, input);
+      jumpEdge = hookEdge = abilityEdge = false;
+      if (race) race.tick(world.events);
+      for (let i = 0; i < world.events.length; i++) handle(world.events[i]);
+      if (race && mode === 'play' && race.over()) finishRace();
+      if (!world.endless && world.time >= recordNext) {
+        record.push(Math.round(world.player.x), Math.round(world.player.y));
+        recordNext += 1 / GHOST_HZ;
+      }
+      acc -= STEP;
+    }
+    alpha = acc / STEP;
+    // The rivals think between steps, a few milliseconds a frame at most.
+    if (race && mode === 'play') race.work(performance.now() + 2.5);
+    goT = Math.max(0, goT - dt);
+    runHeight = Math.max(runHeight, height());
+    const hero = world.player;
+    stepTime -= dt;
+    if (hero.ground >= 0 && Math.abs(hero.vx) > 90 && stepTime <= 0) {
+      stepTime = 0.27;
+      const ground = world.platforms[hero.ground];
+      const bare = ground && (ground.kind === 'crumble' || ground.zone === 2);
+      audio.sfx('step', bare ? 'dirt' : 'grass');
+      emit(hero.x + CFG.w / 2 - hero.face * 6, hero.y + CFG.h, 3, 'rgba(255,240,210,0.8)', 50, 160, 3.5);
+    }
+    if (Math.hypot(hero.vx, hero.vy) > 620 && hero.ground < 0) {
+      emit(hero.x + CFG.w / 2, hero.y + 8 + Math.random() * 20, 1, 'rgba(255,255,255,0.8)', 14, 0, 4);
+    }
+    ambientTime -= dt;
+    if (ambientTime <= 0) {
+      const z = Math.round(zoneAt(hero.y));
+      ambientTime = 4 + Math.random() * 7;
+    }
+    adapt(ms);
+  } else {
+    acc = 0;
+    // Keep the world gently alive behind the menus.
+    if ((mode === 'title' || mode === 'circuit' || mode === 'garage' || mode === 'grid' || mode === 'results') && !frozen) world.clock += dt;
+    if (mode === 'grid' && !frozen) {
+      race.countdown -= dt;
+      const n = Math.ceil(race.countdown - 0.6);
+      if (n !== countStep && n >= 1) { countStep = n; audio.sfx('count'); }
+      if (race.countdown <= 0.6) {
+        race.start();
+        goT = 0.8;
+        audio.sfx('go');
+        setMode('play');
+      }
+    }
+    D.frame(dt);
+  }
+
+  shake = Math.max(0, shake - dt * 30);
+  toastTime = Math.max(0, toastTime - dt);
+  if (mode === 'play') updateCamera(world, alpha, dt, false);
+
+  let wind = 0;
+  for (const w of world.winds) {
+    const p = world.player;
+    if (p.y > w.y - 200 && p.y < w.y + w.h + 200) wind = Math.max(wind, Math.abs(windStrength(world, w, 0.25)));
+  }
+  audio.setWind(mode === 'play' ? wind : 0);
+  const zone = Math.round(zoneAt(world.player.y));
+  audio.setZone(zone);
+  audio.setStorm(mode === 'play' && world.storm.active ? Math.max(0, Math.min(1, 1 - (world.storm.y - world.player.y) / 700)) : 0);
+  if (mode === 'play' && zone !== zoneName) {
+    zoneName = zone;
+    say(ZONE_NAMES[zone]);
+  }
+
+  // On the title screen, push the climber below the menu.
+  const lift = mode === 'title' ? view.h * 0.27 : 0;
+  view.camY -= lift;
+  drawWorld(world, level, alpha, mode === 'pause' || frozen ? 0 : dt, ghostAt(world.time), mode === 'play' && save.shake ? shake : 0, mode === 'play', race);
+  view.camY += lift;
+  ctx.setTransform(view.k, 0, 0, view.k, 0, 0);
+  if (race && (mode === 'play' || mode === 'pause')) D.drawFx(uiEnv(), race);
+  if (mode === 'play') drawHud();
+  else drawOverlay();
+  if (showStats) drawStats();
+
+  if (!readySent) {
+    readySent = true;
+    og?.ready?.();
+  }
+}
+
+function stats() {
+  const n = Math.min(frameCount, frames.length);
+  const sorted = Array.from(frames.subarray(0, n)).sort((a, b) => a - b);
+  const median = sorted[n >> 1] || 0;
+  return {
+    fps: median ? 1000 / median : 0,
+    median,
+    p99: sorted[Math.floor(n * 0.99)] || 0,
+    width: canvas.width,
+    height: canvas.height,
+    quality: qualityStep,
+  };
+}
+function drawStats() {
+  const s = stats();
+  text(`${s.fps.toFixed(0)} fps  median ${s.median.toFixed(1)} ms  p99 ${s.p99.toFixed(1)} ms  ${s.width}x${s.height}`,
+    view.w / 2, view.h - 44, 14, s.fps >= 55 ? '#9dff9d' : '#ffe27a');
+}
+
+// Readouts for testing. Teleporting exists only on a local machine.
+window.__skyreef = {
+  stats,
+  get state() { return { mode, x: world.player.x, y: world.player.y, height: height(), camp: world.checkpoint, time: world.time }; },
+};
+if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
+  Object.defineProperties(window.__skyreef, {
+    level: { get: () => level },
+    save: { get: () => save },
+    race: { get: () => race },
+    world: { get: () => world },
+  });
+  Object.assign(window.__skyreef, {
+    view,
+    startRace(i) { startRace(i); },
+    solo(hard = false) { startRun(hard, null); },
+    openCircuit() { openCircuit(); },
+    freeze(v) { hostPaused = !!v; },
+    uiKey(code) { uiKey(code); },
+    endless() { startEndless(); },
+    audioStatus: () => audio.status(),
+    jumpTo(i) {
+      const q = world.platforms[i];
+      const p = world.player;
+      p.x = p.px = q.x + q.w / 2 - CFG.w / 2;
+      p.y = p.py = q.y - CFG.h - 4;
+      p.vx = p.vy = 0;
+      p.rope = -1;
+      world.storm.y = p.y + 600;
+      world.storm.grace = 6;
+      resetScarf(p.x, p.y);
+      updateCamera(world, 1, 0, true);
+    },
+  });
+}
+
+// ---------- Boot ----------
+audio.setMuted(!save.sound);
+// The Blender pictures load first (never longer than 2.5 s), so the first frame is already final.
+Promise.race([artReady, new Promise((done) => setTimeout(done, 2500))]).then(() => {
+  resize();
+  requestAnimationFrame(frame);
+});
+if (og) {
+  og.init().then(() => {
+    og.onPause?.((paused) => {
+      hostPaused = paused;
+      audio.suspend(paused);
+      if (paused && mode === 'play') setMode('pause');
+    });
+    og.audio?.onHostMute?.((m) => audio.setHostMuted(m));
+  }).catch(() => {});
+}
