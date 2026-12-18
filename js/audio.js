@@ -4,8 +4,8 @@ import { SFX_ATLAS } from './sfx-atlas.js';
 import { createPlayer } from './music.js';
 import { createAmbience } from './ambience.js';
 
-// The composed theme (music.js) is switched off for now but kept: set this to true to hear it again.
-const MUSIC = false;
+// The composed theme (music.js) is off unless it is switched on in Settings.
+let musicOn = false;
 let ac = null;
 let master = null;
 let sfxBus = null;
@@ -64,16 +64,14 @@ export function unlock() {
   lfo.start();
 
   apply();
-  if (MUSIC) {
-    player = createPlayer(ac, musicBus);
-    player.start(ac.currentTime);
-  }
+  musicBus.gain.value = musicOn ? 0.45 : 0;
+  if (musicOn) startMusic();
   amb = createAmbience(ac, sfxBus, noise);
   amb.set(birdsTarget, Math.max(zoneStorm, nearStorm));
   let last = ac.currentTime;
   timer = setInterval(() => {
     if (ac.state !== 'running') return;
-    if (player) player.tick();
+    if (player && musicOn) player.tick();
     const now = ac.currentTime;
     const s = amb.tick(Math.min(0.5, now - last), now);
     last = now;
@@ -120,12 +118,28 @@ let volume = 1;
 function apply() {
   if (master) master.gain.value = muted || hostMuted ? 0 : 0.8 * volume;
 }
+function startMusic() {
+  if (!player) {
+    player = createPlayer(ac, musicBus);
+    player.setZone(zoneNow);
+  }
+  player.start(ac.currentTime);
+}
+// The theme on or off, from the settings. It fades rather than cutting off mid-note.
+export function setMusic(on) {
+  musicOn = !!on;
+  if (!ac) return;
+  musicBus.gain.setTargetAtTime(musicOn ? 0.45 : 0, ac.currentTime, 0.4);
+  if (musicOn) startMusic();
+}
 // 0 to 1, from the settings.
 export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); apply(); }
 export function status() { return { state: ac ? ac.state : 'none', clips: clips ? Object.keys(clips).length : 0 }; }
 export function setMuted(v) { muted = v; apply(); }
 export function setHostMuted(v) { hostMuted = v; apply(); }
+let zoneNow = 0;
 export function setZone(z) {
+  zoneNow = z;
   player?.setZone(z);
   // Sunny zones have birds, the last one has the storm.
   birdsTarget = [1, 0.5, 0][Math.max(0, Math.min(2, Math.round(z)))];

@@ -45,6 +45,7 @@ for (const k of Object.keys(save.splits)) if (!Array.isArray(save.splits[k])) de
 for (const k of Object.keys(save.ghost)) if (!Array.isArray(save.ghost[k])) delete save.ghost[k];
 save.height = Math.max(0, +save.height || 0);
 save.lineTap = !!save.lineTap;
+save.music = !!save.music;
 save.endlessBest = Math.max(0, +save.endlessBest || 0);
 {
   // A saved climb has to point at a real camp of today's mountain, or it is dropped.
@@ -335,7 +336,7 @@ function menuItems() {
       return list;
     }
     if (page === 'reset') return [{ id: 'keep', label: 'Keep my progress' }, { id: 'erase', label: 'Yes, erase everything' }];
-    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'line', label: `Line: ${save.lineTap ? 'tap to toggle' : 'hold'}` }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
+    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'music', label: `Music: ${save.music ? 'on' : 'off'}` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'line', label: `Line: ${save.lineTap ? 'tap to toggle' : 'hold'}` }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
     return [
       { id: 'race', label: 'Race the Circuit' },
       { id: 'garage', label: 'Gear Workshop' },
@@ -375,10 +376,15 @@ function buttonRect(i, n) {
     const total = n * w + (n - 1) * gap;
     return { x: view.w / 2 - total / 2 + i * (w + gap), y: view.h - 76, w, h: BUTTON.h };
   }
-  const block = n * (BUTTON.h + BUTTON.gap);
+  // Long lists (settings, the race pause menu) get slimmer rows so they stay clear of the headings.
+  const bh = n > 6 ? 38 : BUTTON.h;
+  const gap = n > 6 ? 6 : BUTTON.gap;
+  const block = n * (bh + gap);
   // The pause list starts at a fixed spot under its heading, however many rows it has.
   const base = mode === 'title' ? view.h * 0.47 : mode === 'pause' ? view.h * 0.5 - 140 : view.h * 0.5 - block / 2 + 130;
-  return { x: view.w / 2 - BUTTON.w / 2, y: Math.min(base, view.h - block - 78) + i * (BUTTON.h + BUTTON.gap), w: BUTTON.w, h: BUTTON.h };
+  // The title page keeps three lines of hints along the bottom, so its list stops higher.
+  const bottom = mode === 'title' ? 100 : 78;
+  return { x: view.w / 2 - BUTTON.w / 2, y: Math.min(base, view.h - block - bottom) + i * (bh + gap), w: BUTTON.w, h: bh };
 }
 const buttonTop = (i, n) => buttonRect(i, n).y;
 function hitButton() {
@@ -404,7 +410,7 @@ function choose(i) {
     case 'keep': page = 'settings'; selected = 0; break;
     case 'erase': {
       // Everything earned goes; how the game is set up (sound, graphics, shake) stays.
-      const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake, lineTap: save.lineTap };
+      const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake, lineTap: save.lineTap, music: save.music };
       for (const k of Object.keys(save)) delete save[k];
       Object.assign(save, { run: null, best: {}, ghost: {}, splits: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
       for (const r of G.RELICS) save.relics[r.id] = 0;
@@ -437,6 +443,7 @@ function choose(i) {
     }
     case 'shake': save.shake = !save.shake; persist(); break;
     case 'line': save.lineTap = !save.lineTap; lineLatched = false; persist(); break;
+    case 'music': save.music = !save.music; audio.setMusic(save.music); persist(); break;
     case 'full':
       if (og?.fullscreen?.request) og.fullscreen.request();
       else if (document.fullscreenElement) document.exitFullscreen?.();
@@ -793,7 +800,7 @@ function drawButtons() {
     const on = i === selected;
     ctx.fillStyle = on ? '#ffd166' : 'rgba(25,18,45,0.78)';
     ctx.fillRect(r.x, r.y, r.w, r.h);
-    text(item.label, r.x + r.w / 2, r.y + 29, 19, on ? '#2b2140' : '#fff', 'center', false);
+    text(item.label, r.x + r.w / 2, r.y + r.h / 2 + 7, 19, on ? '#2b2140' : '#fff', 'center', false);
   });
 }
 
@@ -1164,6 +1171,7 @@ if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
 // ---------- Boot ----------
 audio.setMuted(!save.sound);
 audio.setVolume(save.volume);
+audio.setMusic(save.music);
 // The Blender pictures load first (never longer than 4 s on a slow line), so the first frame is already final.
 Promise.race([Promise.all([artReady, heroReady]), new Promise((done) => setTimeout(done, 4000))]).then(() => {
   resize();
