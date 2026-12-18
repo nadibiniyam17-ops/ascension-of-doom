@@ -2,7 +2,7 @@
 import { buildLevel } from './level.js';
 import { createEndless, BAND } from './endless.js';
 import { artReady } from './art.js';
-import { createWorld, respawn, step, windStrength, CFG, STEP } from './sim.js';
+import { createWorld, respawn, step, windStrength, rangeOf, CFG, STEP } from './sim.js';
 import { view, heroReady, setTouchSigns, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
 import * as audio from './audio.js';
 import * as G from './gear.js';
@@ -321,7 +321,8 @@ function menuItems() {
       list.push({ id: 'back', label: 'Back' });
       return list;
     }
-    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'back', label: 'Back' }];
+    if (page === 'reset') return [{ id: 'keep', label: 'Keep my progress' }, { id: 'erase', label: 'Yes, erase everything' }];
+    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
     return [
       { id: 'race', label: 'Race the Circuit' },
       { id: 'garage', label: 'Gear Workshop' },
@@ -386,6 +387,19 @@ function choose(i) {
     case 'solo': page = 'solo'; selected = 0; break;
     case 'settings': page = 'settings'; selected = 0; break;
     case 'back': page = 'main'; selected = 0; break;
+    case 'reset': page = 'reset'; selected = 0; break;
+    case 'keep': page = 'settings'; selected = 0; break;
+    case 'erase': {
+      // Everything earned goes; how the game is set up (sound, graphics, shake) stays.
+      const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake };
+      for (const k of Object.keys(save)) delete save[k];
+      Object.assign(save, { run: null, best: {}, ghost: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
+      for (const r of G.RELICS) save.relics[r.id] = 0;
+      persist();
+      page = 'main';
+      selected = 0;
+      break;
+    }
     case 'again': startRace(raceIndex); break;   // from the results, or restarting from the pause menu
     case 'next': startRace(raceIndex + 1); break;
     case 'circuit': openCircuit(); break;
@@ -476,6 +490,7 @@ function menuBack() {
   if (mode === 'pause') setMode('play');
   else if (mode === 'results') openCircuit();
   else if (mode === 'win' || mode === 'over') { page = 'main'; setMode('title'); }
+  else if (mode === 'title' && page === 'reset') { page = 'settings'; selected = 0; }
   else if (mode === 'title' && page !== 'main') { page = 'main'; selected = 0; }
   else return;
   audio.sfx('ui');
@@ -748,6 +763,19 @@ function drawButtons() {
 }
 
 function drawHud() {
+  if (reachFlash > 0) {
+    const p = world.player;
+    const r = rangeOf(world);
+    ctx.save();
+    ctx.globalAlpha = Math.min(1, reachFlash * 3) * 0.5;
+    ctx.strokeStyle = '#fff6d8';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([8, 10]);
+    ctx.beginPath();
+    ctx.arc(p.x + CFG.w / 2 - view.camX, p.y + CFG.h / 2 - view.camY, r * (1.04 - reachFlash * 0.1), 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
   const h = height();
   text(`${h} m`, 24, 44, 32, '#fff', 'left');
   text(fmt(world.time), 24, 72, 19, '#fff', 'left');
@@ -799,7 +827,10 @@ function drawOverlay() {
     ctx.fillStyle = 'rgba(20,14,44,0.28)';
     ctx.fillRect(0, 0, view.w, view.h);
     text('THE ASCENSION OF DOOM', cx, view.h * 0.2, 58, '#fff');
-    text(page === 'solo' ? 'Climb it alone. No rivals, no gear.' : 'Race the rivals to the summit. Outclimb the storm.', cx, view.h * 0.2 + 40, 21, '#fdf1cf');
+    const sub = page === 'solo' ? 'Climb it alone. No rivals, no gear.'
+      : page === 'reset' ? 'Erase all embers, gear, race results and records? This cannot be undone.'
+        : 'Race the rivals to the summit. Outclimb the storm.';
+    text(sub, cx, view.h * 0.2 + 40, 21, page === 'reset' ? '#ffb4a2' : '#fdf1cf');
     const wins = save.circuit.wins;
     const bests = [save.best.normal && `best summit ${fmt(save.best.normal / 1000)}`, save.best.hard && `hard ${fmt(save.best.hard / 1000)}`, save.endlessBest && `endless ${save.endlessBest} m`].filter(Boolean);
     const solo = bests.length ? bests.join('   ·   ') : save.height ? `highest climb ${save.height} m` : '';
@@ -856,6 +887,7 @@ let slowWindows = 0;
 let readySent = false;
 let stepTime = 0;
 let fireworkT = 0;
+let reachFlash = 0;
 
 function ghostAt(time) {
   const g = save.ghost[world.hard ? 'hard' : 'normal'];
@@ -902,6 +934,8 @@ function frame(now) {
     acc += dt;
     while (acc >= STEP && mode === 'play') {
       readInput();
+      // Throwing the line with no ring in reach shows how far it would have gone.
+      if (input.hookPressed && world.player.rope < 0 && world.target < 0) reachFlash = 0.45;
       step(world, input);
       jumpEdge = hookEdge = abilityEdge = false;
       if (race) race.tick(world.events);
@@ -972,6 +1006,7 @@ function frame(now) {
     }
   }
   shake = Math.max(0, shake - dt * 30);
+  reachFlash = Math.max(0, reachFlash - dt);
   toastTime = Math.max(0, toastTime - dt);
   if (mode === 'play') updateCamera(world, alpha, dt, false);
 
