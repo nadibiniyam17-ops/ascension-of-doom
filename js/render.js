@@ -306,6 +306,12 @@ function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip = null) {
     else if (running) cell = Math.floor(((stride / TAU) % 1) * 8 + 8) % 8;
     g.save();
     g.translate(cx, feet + bob);
+    // Knocked about: a quick wobble about the waist while stunned.
+    if (p.stun > 0) {
+      g.translate(0, -16);
+      g.rotate(Math.sin(t * 34) * 0.22 * Math.min(1, p.stun * 3));
+      g.translate(0, 16);
+    }
     g.scale(f, 1);
     g.imageSmoothingQuality = 'high';
     const dx = -HERO_OX * HERO_S;

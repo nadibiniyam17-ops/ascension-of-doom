@@ -806,7 +806,7 @@ function drawOverlay() {
     drawButtons();
     text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : 'Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
     text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
-    text('Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
+    text(T.touch.on ? 'Tap a button to choose. Turn sideways for the best view.' : 'Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
   } else if (mode === 'circuit') {
     D.drawCircuit(uiEnv());
   } else if (mode === 'garage') {
