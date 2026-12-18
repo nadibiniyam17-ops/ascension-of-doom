@@ -66,9 +66,12 @@ const ZONE_NAMES = ['Morning Reef', 'Sunset Gardens', 'Storm Crown'];
 // ---------- Sizing ----------
 const QUALITY = [1, 0.85, 0.72, 0.6];
 let qualityStep = save.quality === 'low' ? 3 : 0;
+// A phone held upright shows the mountain far too small to play, so it is asked to turn sideways.
+let portrait = false;
 function resize() {
   const cssW = Math.max(320, window.innerWidth);
   const cssH = Math.max(240, window.innerHeight);
+  portrait = window.innerHeight > window.innerWidth * 1.1 && window.innerWidth < 820;
   const dpr = window.devicePixelRatio || 1;
   // Draw a fixed budget of pixels however dense or large the screen is.
   const scale = Math.min(dpr, Math.sqrt((1600 * 900) / (cssW * cssH))) * QUALITY[qualityStep];
@@ -177,6 +180,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (portrait) return;
   window.focus();
   audio.unlock();
   pointer(e);
@@ -644,7 +648,8 @@ function handle(ev) {
       break;
     case 'camp':
       emit(x, y - 30, 50, '#ffd166', 320, 500, 6, 220);
-      say(world.hard ? 'Camp passed' : 'Camp reached: progress saved', 3);
+      // Only a normal solo climb saves at a camp; a race or a hard climb just passes it.
+      say(world.hard ? 'Camp passed' : race ? 'Camp reached: the storm is held back' : 'Camp reached: progress saved', 3);
       if (!world.hard && !race) {
         save.run = { camp: world.checkpoint, time: world.time, hard: false, record: record.slice() };
         persist();
@@ -945,11 +950,35 @@ function frame(now) {
   if (mode === 'play') drawHud();
   else drawOverlay();
   if (showStats) drawStats();
+  if (portrait) {
+    if (mode === 'play') setMode('pause');
+    drawTurnSideways();
+  }
 
   if (!readySent) {
     readySent = true;
     og?.ready?.();
   }
+}
+
+function drawTurnSideways() {
+  ctx.fillStyle = 'rgba(15,10,35,0.96)';
+  ctx.fillRect(0, 0, view.w, view.h);
+  const cx = view.w / 2;
+  const cy = view.h / 2;
+  // A phone turning a quarter of the way round.
+  const a = -Math.min(1, ((performance.now() / 1000) % 2.4) / 1.2) * Math.PI / 2;
+  ctx.save();
+  ctx.translate(cx, cy - 150);
+  ctx.rotate(a);
+  ctx.strokeStyle = '#ffd166';
+  ctx.lineWidth = 10;
+  ctx.strokeRect(-70, -120, 140, 240);
+  ctx.fillStyle = '#ffd166';
+  ctx.fillRect(-16, 96, 32, 8);
+  ctx.restore();
+  text('Turn your device sideways', cx, cy + 60, 52, '#fff');
+  text('The climb is played in landscape.', cx, cy + 124, 32, '#fdf1cf');
 }
 
 function stats() {
