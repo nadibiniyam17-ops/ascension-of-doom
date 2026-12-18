@@ -40,6 +40,8 @@ const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
 if (!isObj(save.best)) save.best = {};
 for (const k of ['normal', 'hard']) if (!(save.best[k] > 0)) delete save.best[k];
 if (!isObj(save.ghost)) save.ghost = {};
+if (!isObj(save.splits)) save.splits = {};
+for (const k of Object.keys(save.splits)) if (!Array.isArray(save.splits[k])) delete save.splits[k];
 for (const k of Object.keys(save.ghost)) if (!Array.isArray(save.ghost[k])) delete save.ghost[k];
 save.height = Math.max(0, +save.height || 0);
 save.endlessBest = Math.max(0, +save.endlessBest || 0);
@@ -48,7 +50,7 @@ save.endlessBest = Math.max(0, +save.endlessBest || 0);
   const r = save.run;
   const camps = normalLevel.platforms.filter((q) => q.camp !== undefined).length;
   if (!isObj(r) || !Number.isInteger(r.camp) || r.camp < 1 || r.camp >= camps || !(r.time >= 0)) save.run = null;
-  else { r.hard = false; if (!Array.isArray(r.record)) r.record = []; }
+  else { r.hard = false; if (!Array.isArray(r.record)) r.record = []; if (!Array.isArray(r.splits)) r.splits = []; }
 }
 save.circuit = sanitizeCircuit(save.circuit);
 if (!PACES.some((p) => p.id === save.pace)) save.pace = 'normal';
@@ -72,6 +74,7 @@ let toast = '';
 let toastTime = 0;
 let record = [];
 let recordNext = 0;
+let splits = [];    // the time each camp was reached on this climb, for comparing with the best one
 let newBest = false;
 let showStats = false;
 let runHeight = 0;
@@ -393,7 +396,7 @@ function choose(i) {
       // Everything earned goes; how the game is set up (sound, graphics, shake) stays.
       const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake };
       for (const k of Object.keys(save)) delete save[k];
-      Object.assign(save, { run: null, best: {}, ghost: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
+      Object.assign(save, { run: null, best: {}, ghost: {}, splits: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
       for (const r of G.RELICS) save.relics[r.id] = 0;
       persist();
       page = 'main';
@@ -520,6 +523,7 @@ function startRun(hard, resume) {
     save.run = null;
     persist();
   }
+  splits = resume && Array.isArray(resume.splits) ? resume.splits.slice() : [];
   recordNext = world.time;
   newBest = false;
   runHeight = 0;
@@ -626,7 +630,7 @@ function endlessOver() {
 
 function toCamp() {
   respawn(world, world.hard ? 0 : world.checkpoint);
-  if (world.hard) { world.time = 0; record = []; recordNext = 0; }
+  if (world.hard) { world.time = 0; record = []; recordNext = 0; splits = []; }
   resetScarf(world.player.x, world.player.y);
   updateCamera(world, 1, 0, true);
 }
@@ -690,7 +694,7 @@ function handle(ev) {
     case 'caught':
       shake = 14;
       say(world.hard ? 'The storm took you. Back to the start.' : 'Back to camp. Try again!');
-      if (world.hard) { world.time = 0; record = []; recordNext = 0; }
+      if (world.hard) { world.time = 0; record = []; recordNext = 0; splits = []; }
       resetScarf(p.x, p.y);
       updateCamera(world, 1, 0, true);
       if (!race) reportHeight();
@@ -698,9 +702,18 @@ function handle(ev) {
     case 'camp':
       emit(x, y - 30, 50, '#ffd166', 320, 500, 6, 220);
       // Only a normal solo climb saves at a camp; a race or a hard climb just passes it.
-      say(world.hard ? 'Camp passed' : race ? 'Camp reached: the storm is held back' : 'Camp reached: progress saved', 3);
+      if (race) say('Camp reached: the storm is held back', 3);
+      else {
+        // Solo: the split against your best climb, if there is one.
+        const key = world.hard ? 'hard' : 'normal';
+        splits[world.checkpoint] = world.time;
+        const best = save.splits[key] && save.splits[key][world.checkpoint];
+        const diff = best ? world.time - best : null;
+        const vs = diff === null ? '' : `   ${diff <= 0 ? '−' : '+'}${Math.abs(diff).toFixed(1)}s`;
+        say(`${world.hard ? 'Camp passed' : 'Camp reached: progress saved'}   ${fmt(world.time)}${vs}`, 3.2);
+      }
       if (!world.hard && !race) {
-        save.run = { camp: world.checkpoint, time: world.time, hard: false, record: record.slice() };
+        save.run = { camp: world.checkpoint, time: world.time, hard: false, record: record.slice(), splits: splits.slice() };
         persist();
       }
       if (!race) {
@@ -723,6 +736,7 @@ function win() {
   if (newBest) {
     save.best[key] = ms;
     save.ghost[key] = record.slice();
+    save.splits[key] = splits.slice();
   }
   save.run = null;
   runHeight = height();
