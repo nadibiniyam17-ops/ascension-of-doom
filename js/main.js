@@ -351,7 +351,8 @@ function menuItems() {
       { id: 'sound', label: sound },
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
-      { id: 'full', label: document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen' },
+      // Only where the browser can do it (an iPhone, for one, cannot), so the button never does nothing.
+      ...(document.fullscreenEnabled || document.fullscreenElement ? [{ id: 'full', label: document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen' }] : []),
       ...(race ? [{ id: 'again', label: 'Restart the race' }] : []),
       { id: race ? 'forfeit' : 'title', label: race ? 'Leave the race' : 'Quit to title' },
     ];

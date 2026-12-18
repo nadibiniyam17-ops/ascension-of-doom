@@ -65,7 +65,7 @@ export function createWorld(level, hard = false, mods = null) {
     player: {
       x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, face: 1,
       ground: -1, coyote: 0, buffer: 0, stun: 0, safe: 0, drop: 0,
-      rope: -1, len: 0, lastRope: -1, lastRopeT: 0, jumping: false,
+      rope: -1, len: 0, ropeAt: 0, lastRope: -1, lastRopeT: 0, jumping: false,
       hookT: 0, reelT: 0, abilityCd: 0, surgeT: 0,
       climb: null, climbCd: 0, leftId: -1, leftT: 0,
     },
@@ -293,13 +293,16 @@ export function step(world, input, dt = STEP) {
     const dx = p.x + CFG.w / 2 - a.x;
     const dy = p.y + CFG.h / 2 - a.y;
     p.rope = world.target;
+    p.ropeAt = world.clock;
     p.len = Math.max(C.ropeMin, Math.sqrt(dx * dx + dy * dy));
     p.jumping = false;
     if (p.ground >= 0) { p.vy = -240; p.ground = -1; p.coyote = 0; }
     world.events.push('hook');
   } else if (p.rope >= 0 && !input.hookHeld) {
     const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-    if (p.vy < -150) {
+    // The fling bonus is for a real swing: a line thrown and dropped at once, again and again,
+    // would otherwise multiply the speed with every tap.
+    if (p.vy < -150 && world.clock - p.ropeAt > 0.15) {
       p.vx *= 1 + 0.12 * C.flingBoost;
       p.vy = p.vy * (1 + 0.08 * C.flingBoost) - 90 * C.flingBoost;
     }
