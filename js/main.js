@@ -346,7 +346,7 @@ function menuItems() {
   if (mode === 'pause') {
     return [
       { id: 'resume', label: 'Resume' },
-      { id: 'camp', label: world.endless || world.hard ? 'Restart climb' : 'Back to camp (R)' },
+      { id: 'camp', label: world.endless || world.hard ? 'Restart climb' : T.touch.on ? 'Back to camp' : 'Back to camp (R)' },
       { id: 'sound', label: sound },
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
