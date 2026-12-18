@@ -35,6 +35,21 @@ save.gear = G.sanitize(save.gear);
 }
 save.embers = Math.max(0, save.embers | 0);
 save.volume = [1, 0.75, 0.5, 0.25].includes(save.volume) ? save.volume : 1;
+// Older or hand-edited saves: every part is checked before the game leans on it.
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+if (!isObj(save.best)) save.best = {};
+for (const k of ['normal', 'hard']) if (!(save.best[k] > 0)) delete save.best[k];
+if (!isObj(save.ghost)) save.ghost = {};
+for (const k of Object.keys(save.ghost)) if (!Array.isArray(save.ghost[k])) delete save.ghost[k];
+save.height = Math.max(0, +save.height || 0);
+save.endlessBest = Math.max(0, +save.endlessBest || 0);
+{
+  // A saved climb has to point at a real camp of today's mountain, or it is dropped.
+  const r = save.run;
+  const camps = normalLevel.platforms.filter((q) => q.camp !== undefined).length;
+  if (!isObj(r) || !Number.isInteger(r.camp) || r.camp < 1 || r.camp >= camps || !(r.time >= 0)) save.run = null;
+  else { r.hard = false; if (!Array.isArray(r.record)) r.record = []; }
+}
 save.circuit = sanitizeCircuit(save.circuit);
 if (!PACES.some((p) => p.id === save.pace)) save.pace = 'normal';
 function persist() {
@@ -798,7 +813,7 @@ function drawOverlay() {
     D.drawGarage(uiEnv());
   } else if (mode === 'grid') {
     D.drawCountdown(uiEnv(), race);
-    text('Esc  leave', cx, view.h - 20, 15, '#cdd3ff');
+    if (!T.touch.on) text('Esc  leave', cx, view.h - 20, 15, '#cdd3ff');
   } else if (mode === 'results') {
     D.drawResults(uiEnv(), race, sum);
     drawButtons();
