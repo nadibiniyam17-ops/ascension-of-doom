@@ -163,6 +163,11 @@ export function drawCircuit(env) {
     text(`${amt}`, dx + 30 + i * 96, y + 20, 15, GOLD, 'left', false);
   });
   y += 48;
+  const res = save.circuit.results[def.id];
+  if (res && res.time) {
+    text(`Your best: ${PLACE_NAMES[res.place - 1]}, ${fmtT(res.time)}`, dx + 20, y - 4, 15, res.won ? GOLD : '#fff', 'left', false);
+    y += 24;
+  }
   const need = def.power;
   const ok = power >= need - 15;
   text(`Recommended power ${need}`, dx + 20, y, 15, '#cdd3ff', 'left', false);

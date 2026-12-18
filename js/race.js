@@ -184,6 +184,10 @@ export class Race {
   start() {
     this.phase = 'run';
     this.clock = 0;
+    // The player's world kept time through the countdown (the scenery moves behind the grid).
+    // Every rival's world starts on the same beat, so moving isles, gusts and falling rock are
+    // where the player sees them, and a rival riding a moving isle is drawn standing on it.
+    for (const r of this.racers) r.world.clock = this.world.clock;
   }
 
   heightOf(world) {

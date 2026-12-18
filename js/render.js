@@ -920,6 +920,36 @@ function drawRival(g, r, alpha, t, dt) {
   }
 }
 
+// Your best run, as a pale see-through climber in the pose its speed suggests.
+let ghostFace = 1;
+let ghostStride = 0;
+function drawGhost(g, gh, t) {
+  const cx = gh.x + CFG.w / 2;
+  const feet = gh.y + CFG.h;
+  if (Math.abs(gh.vx) > 20) ghostFace = gh.vx > 0 ? 1 : -1;
+  if (!sheetReady) {
+    g.globalAlpha = 0.35;
+    g.fillStyle = '#cfefff';
+    g.fillRect(gh.x + 3, gh.y + 11, 16, 23);
+    g.globalAlpha = 1;
+    return;
+  }
+  const img = tinted('#bfe9ff');
+  let cell = 8;
+  if (gh.vy < -80) cell = 9;
+  else if (gh.vy > 120) cell = 10;
+  else if (Math.abs(gh.vx) > 40) { ghostStride += Math.abs(gh.vx) * 0.001; cell = Math.floor(((ghostStride / TAU) % 1) * 8 + 8) % 8; }
+  const cr = img === sheet ? CELL : RIVAL_CELL;
+  const sz = CELL * HERO_S;
+  g.save();
+  g.globalAlpha = 0.38 + Math.sin(t * 3) * 0.05;
+  g.translate(cx, feet);
+  g.scale(ghostFace, 1);
+  g.imageSmoothingQuality = 'low';
+  g.drawImage(img, (cell % 5) * cr, Math.floor(cell / 5) * cr, cr, cr, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
+  g.restore();
+}
+
 function drawRacers(g, race, alpha, t, dt, top, bot) {
   const img = emberSprite();
   for (let i = 0; i < race.embers.length; i++) {
@@ -1138,15 +1168,7 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
   }
   for (const r of world.rocks) if (r.on) g.drawImage(rock.c, r.x - 20, r.y - 20, 40, 40);
 
-  if (ghost) {
-    g.globalAlpha = 0.35;
-    g.fillStyle = '#cfefff';
-    g.fillRect(ghost.x + 3, ghost.y + 11, 16, 23);
-    g.beginPath();
-    g.arc(ghost.x + 11, ghost.y + 7, 9, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-  }
+  if (ghost) drawGhost(g, ghost, t);
 
   if (race) drawRacers(g, race, alpha, t, dt, top, bot);
 

@@ -60,7 +60,7 @@ let newBest = false;
 let showStats = false;
 let runHeight = 0;
 let zoneName = -1;
-const ghostPos = { x: 0, y: 0 };
+const ghostPos = { x: 0, y: 0, vx: 0, vy: 0 };
 const ZONE_NAMES = ['Morning Reef', 'Sunset Gardens', 'Storm Crown'];
 
 // ---------- Sizing ----------
@@ -315,6 +315,7 @@ function menuItems() {
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
       { id: 'full', label: document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen' },
+      ...(race ? [{ id: 'again', label: 'Restart the race' }] : []),
       { id: race ? 'forfeit' : 'title', label: race ? 'Leave the race' : 'Quit to title' },
     ];
   }
@@ -363,7 +364,7 @@ function choose(i) {
     case 'solo': page = 'solo'; selected = 0; break;
     case 'settings': page = 'settings'; selected = 0; break;
     case 'back': page = 'main'; selected = 0; break;
-    case 'again': startRace(raceIndex); break;
+    case 'again': startRace(raceIndex); break;   // from the results, or restarting from the pause menu
     case 'next': startRace(raceIndex + 1); break;
     case 'circuit': openCircuit(); break;
     case 'forfeit': race = null; openCircuit(); break;
@@ -782,7 +783,7 @@ function drawOverlay() {
   } else if (mode === 'pause') {
     ctx.fillStyle = 'rgba(15,10,35,0.62)';
     ctx.fillRect(0, 0, view.w, view.h);
-    text('PAUSED', cx, buttonTop(0, 6) - 30, 46);
+    text('PAUSED', cx, buttonTop(0, menuItems().length) - 30, 46);
     drawButtons();
   } else if (mode === 'over') {
     ctx.fillStyle = 'rgba(15,10,35,0.55)';
@@ -822,6 +823,9 @@ function ghostAt(time) {
   const u = f - i;
   ghostPos.x = g[i * 2] + (g[i * 2 + 2] - g[i * 2]) * u;
   ghostPos.y = g[i * 2 + 1] + (g[i * 2 + 3] - g[i * 2 + 1]) * u;
+  // How it is moving, so the ghost can take the right pose.
+  ghostPos.vx = (g[i * 2 + 2] - g[i * 2]) * GHOST_HZ;
+  ghostPos.vy = (g[i * 2 + 3] - g[i * 2 + 1]) * GHOST_HZ;
   return ghostPos;
 }
 
@@ -871,7 +875,13 @@ function frame(now) {
     // The rivals think between steps, a few milliseconds a frame at most.
     if (race && mode === 'play') race.work(performance.now() + 2.5);
     goT = Math.max(0, goT - dt);
+    const was = runHeight;
     runHeight = Math.max(runHeight, height());
+    // Passing your endless record gets a cheer, once a run.
+    if (world.endless && save.endlessBest > 20 && was <= save.endlessBest && runHeight > save.endlessBest) {
+      say('New best height!', 2.4);
+      emit(world.player.x + CFG.w / 2, world.player.y, 40, '#ffe27a', 300, 400, 5, 200);
+    }
     const hero = world.player;
     stepTime -= dt;
     if (hero.ground >= 0 && Math.abs(hero.vx) > 90 && stepTime <= 0) {
