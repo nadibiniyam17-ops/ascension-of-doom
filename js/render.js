@@ -104,7 +104,7 @@ export function zoneAt(y) {
   return z;
 }
 
-export const particles = Array.from({ length: 220 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 3, color: '#fff', g: 0 }));
+export const particles = Array.from({ length: 400 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 3, color: '#fff', g: 0 }));
 let pHead = 0;
 export function emit(x, y, n, color, speed, gravity = 500, size = 4, up = 0) {
   for (let i = 0; i < n; i++) {

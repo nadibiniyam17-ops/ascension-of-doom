@@ -798,8 +798,11 @@ function drawOverlay() {
     text(newBest ? 'New best!' : `Best ${save.endlessBest || 0} m`, cx, view.h * 0.26 + 90, 19, '#fdf1cf');
     drawButtons();
   } else if (mode === 'win') {
-    ctx.fillStyle = 'rgba(15,10,35,0.5)';
+    // Only a light veil, so the fireworks over the summit show through.
+    ctx.fillStyle = 'rgba(15,10,35,0.22)';
     ctx.fillRect(0, 0, view.w, view.h);
+    ctx.fillStyle = 'rgba(15,10,35,0.5)';
+    ctx.fillRect(0, view.h * 0.26 - 64, view.w, 166);
     text('YOU REACHED THE SKYHEART', cx, view.h * 0.26, 44, '#ffe27a');
     text(`Time ${fmt(world.time)}${world.hard ? '  (hard)' : ''}`, cx, view.h * 0.26 + 52, 28);
     text(newBest ? 'New best! Your ghost will run with you next time.' : `Best ${fmt(save.best[world.hard ? 'hard' : 'normal'] / 1000)}`, cx, view.h * 0.26 + 88, 18, '#fdf1cf');
@@ -818,6 +821,7 @@ let windowN = 0;
 let slowWindows = 0;
 let readySent = false;
 let stepTime = 0;
+let fireworkT = 0;
 
 function ghostAt(time) {
   const g = save.ghost[world.hard ? 'hard' : 'normal'];
@@ -918,6 +922,19 @@ function frame(now) {
     D.frame(dt);
   }
 
+  // Fireworks over the summit while the win sinks in.
+  if (!frozen && (mode === 'win' || (mode === 'results' && sum && sum.place === 1 && !sum.dnf))) {
+    fireworkT -= dt;
+    if (fireworkT <= 0) {
+      fireworkT = 0.35 + Math.random() * 0.5;
+      const colors = ['#ffe27a', '#ff8fa3', '#8ff0ff', '#9dff9d', '#c9a2ff'];
+      const fx = view.camX + view.w * (0.15 + Math.random() * 0.7);
+      const fy = view.camY + view.h * (0.12 + Math.random() * 0.35);
+      emit(fx, fy, 40, colors[Math.floor(Math.random() * colors.length)], 280 + Math.random() * 140, 120, 6.5);
+      emit(fx, fy, 12, '#fffbe8', 100, 60, 4.5);
+      audio.sfx('pop');
+    }
+  }
   shake = Math.max(0, shake - dt * 30);
   toastTime = Math.max(0, toastTime - dt);
   if (mode === 'play') updateCamera(world, alpha, dt, false);

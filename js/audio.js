@@ -255,6 +255,8 @@ export function sfx(name, arg) {
     case 'struck': burst(2600, 0.1, 0.7, 'bandpass'); tone(sfxBus, 'sawtooth', 300, 60, 0.4, 0.3); break;
     case 'windsave': [392, 523, 659, 784].forEach((f, i) => tone(sfxBus, 'triangle', f, f * 1.01, 0.5, 0.26, ac.currentTime + i * 0.07)); burst(500, 0.6, 0.5); break;
     case 'nobolt': tone(sfxBus, 'triangle', 300, 220, 0.12, 0.14); break;
+    // A far-off firework: a soft thump and a crackle.
+    case 'pop': burst(160 + Math.random() * 80, 0.22, 0.18); burst(3800, 0.35, 0.05, 'highpass'); break;
     case 'go': tone(sfxBus, 'square', 660, 990, 0.35, 0.22); tone(sfxBus, 'triangle', 330, 330, 0.5, 0.2); break;
     case 'count': tone(sfxBus, 'triangle', 440, 440, 0.16, 0.25); break;
     case 'camp':

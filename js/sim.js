@@ -585,7 +585,9 @@ function climbing(world, input, dt, stunned) {
   const p = world.player;
   const c = p.climb;
   const q = world.platforms[c.i];
-  if (!q || q.gone || stunned || input.down || input.hookPressed) {
+  // Pushing away from the wall while still hanging lets go, as does down or throwing the line.
+  const away = c.u < CLIMB_KEYS[1] && (c.inward > 0 ? input.left && !input.right : input.right && !input.left);
+  if (!q || q.gone || stunned || away || input.down || input.hookPressed) {
     p.climb = null;
     p.climbCd = 0.5;
     return false;
