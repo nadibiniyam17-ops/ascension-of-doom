@@ -1,6 +1,6 @@
 // Game shell: input, menus, HUD, saving, platform services and the frame loop.
 import { buildLevel } from './level.js';
-import { createEndless } from './endless.js';
+import { createEndless, BAND } from './endless.js';
 import { artReady } from './art.js';
 import { createWorld, respawn, step, windStrength, CFG, STEP } from './sim.js';
 import { view, heroReady, setTouchSigns, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
@@ -454,6 +454,7 @@ function toggleSound() {
   save.sound = !save.sound;
   audio.setMuted(!save.sound);
   persist();
+  if (mode === 'play') say(save.sound ? 'Sound on' : 'Sound off', 1.4);
 }
 
 // ---------- Runs ----------
@@ -760,7 +761,9 @@ function drawOverlay() {
     text('THE ASCENSION OF DOOM', cx, view.h * 0.2, 58, '#fff');
     text(page === 'solo' ? 'Climb it alone. No rivals, no gear.' : 'Race the rivals to the summit. Outclimb the storm.', cx, view.h * 0.2 + 40, 21, '#fdf1cf');
     const wins = save.circuit.wins;
-    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : save.best.normal ? `Best summit ${fmt(save.best.normal / 1000)}` : save.height ? `Highest climb ${save.height} m` : '';
+    const bests = [save.best.normal && `best summit ${fmt(save.best.normal / 1000)}`, save.best.hard && `hard ${fmt(save.best.hard / 1000)}`, save.endlessBest && `endless ${save.endlessBest} m`].filter(Boolean);
+    const solo = bests.length ? bests.join('   ·   ') : save.height ? `highest climb ${save.height} m` : '';
+    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
     if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
     drawButtons();
     text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : 'Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
@@ -857,7 +860,8 @@ function frame(now) {
       if (race) race.tick(world.events);
       for (let i = 0; i < world.events.length; i++) handle(world.events[i]);
       if (race && mode === 'play' && race.over()) finishRace();
-      if (!world.endless && world.time >= recordNext) {
+      // The run is recorded for the solo ghost; races and the endless climb have none.
+      if (!world.endless && !race && world.time >= recordNext) {
         record.push(Math.round(world.player.x), Math.round(world.player.y));
         recordNext += 1 / GHOST_HZ;
       }
@@ -912,8 +916,11 @@ function frame(now) {
   const zone = Math.round(zoneAt(world.player.y));
   audio.setZone(zone);
   audio.setStorm(mode === 'play' && world.storm.active ? Math.max(0, Math.min(1, 1 - (world.storm.y - world.player.y) / 700)) : 0);
-  if (mode === 'play' && zone !== zoneName) {
-    zoneName = zone;
+  // Name each new stretch of the mountain the first time it is reached. Falling back to a camp
+  // lower down says nothing, so the camp message stays up.
+  const reached = world.endless ? Math.floor(Math.max(0, -world.player.y) / BAND) * 3 + zone : zone;
+  if (mode === 'play' && reached > zoneName) {
+    zoneName = reached;
     say(ZONE_NAMES[zone]);
   }
 

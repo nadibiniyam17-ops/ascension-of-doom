@@ -230,6 +230,8 @@ export class Race {
         this.collected += gain;
         e.a = gain;
         events.push('ember');
+        // A little number floats up from where it was picked up.
+        this.fx.push({ kind: 'num', x: e.x, y: e.y - 8, text: `+${gain}`, gold: e.gold, t: 0.9 });
         continue;
       }
       for (const r of this.racers) {

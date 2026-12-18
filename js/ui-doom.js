@@ -553,16 +553,22 @@ export function drawRaceHud(env, race) {
     const { r, sy } = o;
     const up = sy <= 40;
     const ay = up ? 74 : screenH - (env.touch ? 230 : 74);
+    // Metres from you, the same measure the standings use.
+    const d = Math.max(1, Math.round(Math.abs(world.player.y - r.p.y) / 10));
+    const label = `${r.persona.name} ${d} m`;
+    ctx.font = `800 12px ${env.font}`;
+    const lw = ctx.measureText(label).width;
     let ax = Math.max(270, Math.min(view.w - 270, o.sx));
-    for (const q of placed) if (q.up === up && Math.abs(q.x - ax) < 96) ax = q.x + 96;
-    placed.push({ x: ax, up });
+    for (const q of placed) {
+      const gap = (q.w + lw) / 2 + 14;
+      if (q.up === up && Math.abs(q.x - ax) < gap) ax = q.x + gap;
+    }
+    placed.push({ x: ax, up, w: lw });
     ctx.fillStyle = r.persona.color;
     ctx.beginPath();
     if (up) { ctx.moveTo(ax, ay - 10); ctx.lineTo(ax - 10, ay + 7); ctx.lineTo(ax + 10, ay + 7); } else { ctx.moveTo(ax, ay + 10); ctx.lineTo(ax - 10, ay - 7); ctx.lineTo(ax + 10, ay - 7); }
     ctx.fill();
-    // Metres from you, the same measure the standings use.
-    const d = Math.max(1, Math.round(Math.abs(world.player.y - r.p.y) / 10));
-    text(`${r.persona.name} ${d} m`, ax, up ? ay + 24 : ay - 14, 12, r.persona.color, 'center', true);
+    text(label, ax, up ? ay + 24 : ay - 14, 12, r.persona.color, 'center', true);
   }
 
   // The relic.
@@ -603,6 +609,13 @@ export function drawRaceHud(env, race) {
 export function drawFx(env, race) {
   const { ctx, view } = env;
   for (const f of race.fx) {
+    if (f.kind === 'num') {
+      const u = 1 - f.t / 0.9;
+      ctx.globalAlpha = Math.min(1, f.t * 3);
+      env.text(f.text, f.x - view.camX, f.y - view.camY - u * 34, f.gold ? 22 : 17, f.gold ? '#fff2a8' : '#ffd166');
+      ctx.globalAlpha = 1;
+      continue;
+    }
     if (f.kind !== 'bolt') continue;
     const a = Math.min(1, f.t / 0.2);
     const x0 = f.fx - view.camX;
