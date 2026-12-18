@@ -35,6 +35,13 @@ function region(x, y, w, h, kind, i) {
   ui.regions.push({ x, y, w, h, kind, i });
 }
 
+// A Back button in the top corner, so a mouse or a phone can leave the screen without a keyboard.
+function backButton(env, x, y) {
+  rect(env.ctx, x, y, 96, 34, '#3a3560');
+  env.text('◀ Back', x + 48, y + 23, 16, '#fff', 'center', false);
+  region(x, y, 96, 34, 'back', 0);
+}
+
 function rect(ctx, x, y, w, h, fill, r = 6) {
   ctx.fillStyle = fill;
   ctx.beginPath();
@@ -109,9 +116,10 @@ export function drawCircuit(env) {
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
   text('THE DOOM CIRCUIT', view.w / 2, y0 + 34, 38, GOLD);
+  backButton(env, x0, y0 + 10);
   // Every race won: the circuit says so.
   if (CIRCUIT.every((d) => save.circuit.results[d.id] && save.circuit.results[d.id].won)) {
-    text('♛ CHAMPION', x0 + 4, y0 + 30, 18, GOLD, 'left');
+    text('♛ CHAMPION', x0 + 112, y0 + 33, 17, GOLD, 'left');
   }
   const power = G.power(save.gear, G.equippedRelic(save));
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
@@ -198,7 +206,7 @@ export function drawCircuit(env) {
     ctx.fill();
   }
   region(dx + 236, by, dw - 256, 40, 'garage', 0);
-  text('↑ ↓ choose    Enter race    G gear    ◀ ▶ rival pace    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
+  text(env.touch ? 'Tap a race to see it, and tap it again to race' : '↑ ↓ choose    Enter race    G gear    ◀ ▶ rival pace    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
   if (ui.msgT > 0) text(ui.msg, view.w / 2, y0 + H - 6, 17, '#ffd166');
 }
 
@@ -232,6 +240,7 @@ export function circuitClick(r, env) {
   }
   if (r.kind === 'go') return circuitKey('Enter', env);
   if (r.kind === 'garage') return { garage: true };
+  if (r.kind === 'back') return { back: true, sound: 'ui' };
   if (r.kind === 'pace') return circuitKey('ArrowRight', env);
   return null;
 }
@@ -251,6 +260,7 @@ export function drawGarage(env) {
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
   text('GEAR WORKSHOP', view.w / 2, y0 + 34, 38, GOLD);
+  backButton(env, x0, y0 + 10);
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
   const relic = G.equippedRelic(save);
   text(`gear power ${G.power(save.gear, relic)}`, x0 + W, y0 + 44, 14, '#cdd3ff', 'right');
@@ -292,7 +302,7 @@ export function drawGarage(env) {
   if (row.slot) drawSlotDetail(env, row.slot, dx, ly, dw, dh);
   else drawRelics(env, dx, ly, dw, dh);
 
-  text('↑ ↓ piece    Enter upgrade    ◀ ▶ choose a path    R switch path (150)    E equip relic    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
+  text(env.touch ? 'Tap a piece to see it, then tap Upgrade' : '↑ ↓ piece    Enter upgrade    ◀ ▶ choose a path    R switch path (150)    E equip relic    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
   if (ui.msgT > 0) text(ui.msg, view.w / 2, y0 + H - 6, 17, '#ffd166');
 }
 
@@ -490,6 +500,7 @@ export function garageClick(r, env) {
   if (r.kind === 'buy') return buy(env);
   if (r.kind === 'equip') return garageKey('KeyE', env);
   if (r.kind === 'respec') return garageKey('KeyR', env);
+  if (r.kind === 'back') return { back: true, sound: 'ui' };
   return null;
 }
 
