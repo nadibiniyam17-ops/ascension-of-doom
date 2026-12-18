@@ -185,6 +185,14 @@ export function drawCircuit(env) {
   region(dx + 20, by, 200, 40, 'go', ui.sel);
   rect(ctx, dx + 236, by, dw - 256, 40, '#3a3560');
   text('Gear workshop (G)', dx + 236 + (dw - 256) / 2, by + 27, 17, '#fff', 'center', false);
+  // A gold dot when there is something you can afford in the workshop.
+  const cheapest = Math.min(...G.SLOTS.map((sl) => { const up = G.nextUpgrade(save.gear, sl.id); return up.maxed ? Infinity : up.cost; }));
+  if (save.embers >= cheapest) {
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.arc(dx + dw - 30, by + 10, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
   region(dx + 236, by, dw - 256, 40, 'garage', 0);
   text('↑ ↓ choose    Enter race    G gear    ◀ ▶ rival pace    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
   if (ui.msgT > 0) text(ui.msg, view.w / 2, y0 + H - 6, 17, '#ffd166');

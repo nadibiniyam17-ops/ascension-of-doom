@@ -72,6 +72,7 @@ export const FIELD = 4;
 export const EMBER_R = 26;
 export const COUNTDOWN = 3.6;
 export const CLOSE_AFTER = 70;       // seconds after the first finisher, then the race is called
+export const RACE_LIMIT = 900;       // a race nobody can finish is called after this long
 
 export const PACES = [
   { id: 'relaxed', name: 'Relaxed', mul: 1.45 },
@@ -257,6 +258,7 @@ export class Race {
     for (let i = this.fx.length - 1; i >= 0; i--) { this.fx[i].t -= STEP; if (this.fx[i].t <= 0) this.fx.splice(i, 1); }
 
     if (this.firstT !== null && this.clock - this.firstT > CLOSE_AFTER && !this.over()) this.call();
+    else if (this.clock > RACE_LIMIT && !this.over()) this.call();
   }
 
   // The rival with a Thunder Spike strikes you when it is behind and close.

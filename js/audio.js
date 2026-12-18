@@ -116,9 +116,12 @@ function clip(name, gain = 1, rate = 1, jitter = 0.05, delay = 0) {
 }
 const pick = (...names) => names[Math.floor(Math.random() * names.length)];
 
+let volume = 1;
 function apply() {
-  if (master) master.gain.value = muted || hostMuted ? 0 : 0.8;
+  if (master) master.gain.value = muted || hostMuted ? 0 : 0.8 * volume;
 }
+// 0 to 1, from the settings.
+export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); apply(); }
 export function status() { return { state: ac ? ac.state : 'none', clips: clips ? Object.keys(clips).length : 0 }; }
 export function setMuted(v) { muted = v; apply(); }
 export function setHostMuted(v) { hostMuted = v; apply(); }

@@ -20,7 +20,7 @@ const OLD_KEY = 'skyreef-ascent-save';
 const GHOST_HZ = 10;
 
 // ---------- Save ----------
-const save = { sound: true, quality: 'auto', run: null, best: {}, ghost: {}, height: 0,
+const save = { sound: true, volume: 1, quality: 'auto', run: null, best: {}, ghost: {}, height: 0,
   embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal',
   // Screen shake starts off for people whose system asks for reduced motion.
   shake: !(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) };
@@ -34,6 +34,7 @@ save.gear = G.sanitize(save.gear);
   if (!save.relic || !owned[save.relic]) save.relic = null;
 }
 save.embers = Math.max(0, save.embers | 0);
+save.volume = [1, 0.75, 0.5, 0.25].includes(save.volume) ? save.volume : 1;
 save.circuit = sanitizeCircuit(save.circuit);
 if (!PACES.some((p) => p.id === save.pace)) save.pace = 'normal';
 function persist() {
@@ -303,7 +304,7 @@ function menuItems() {
       list.push({ id: 'back', label: 'Back' });
       return list;
     }
-    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'back', label: 'Back' }];
+    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'back', label: 'Back' }];
     return [
       { id: 'race', label: 'Race the Circuit' },
       { id: 'garage', label: 'Gear Workshop' },
@@ -382,6 +383,14 @@ function choose(i) {
       else { toCamp(); setMode('play'); }
       break;
     case 'sound': toggleSound(); break;
+    case 'volume': {
+      const steps = [1, 0.75, 0.5, 0.25];
+      save.volume = steps[(steps.indexOf(save.volume) + 1) % steps.length];
+      audio.setVolume(save.volume);
+      if (!save.sound) toggleSound();
+      persist();
+      break;
+    }
     case 'shake': save.shake = !save.shake; persist(); break;
     case 'full':
       if (og?.fullscreen?.request) og.fullscreen.request();
@@ -567,6 +576,9 @@ function finishRace() {
   track('race_finished', { race: def.id, place, dnf });
   if (!dnf && place === 1) emit(world.player.x, world.player.y - 40, 120, '#ffe27a', 480, 320, 7, 260);
   setMode('results');
+  // After a good finish the next race is the likely pick, so it starts highlighted.
+  const nextAt = menuItems().findIndex((it) => it.id === 'next');
+  if (nextAt >= 0 && !dnf && place <= 2) selected = nextAt;
 }
 
 function endlessOver() {
@@ -1055,6 +1067,7 @@ if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
 
 // ---------- Boot ----------
 audio.setMuted(!save.sound);
+audio.setVolume(save.volume);
 // The Blender pictures load first (never longer than 4 s on a slow line), so the first frame is already final.
 Promise.race([Promise.all([artReady, heroReady]), new Promise((done) => setTimeout(done, 4000))]).then(() => {
   resize();
