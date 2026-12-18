@@ -852,7 +852,17 @@ function drawHud() {
   if (T.touch.on) {
     touchLayout = T.layout(view, !!(race && race.relic));
     T.draw(ctx, touchLayout, FONT);
-    if (world.time < 10) text(save.lineTap ? 'Touch a ring to grab it, and again to let go on the way up.' : 'Touch a ring and hold to swing. Let go on the way up.', view.w / 2, view.h - 170, 15, '#fdf1cf');
+    if (world.time < 10) {
+      // A first tip, on a dark band so it reads over grass and sky alike.
+      const tip = save.lineTap ? 'Touch a ring to grab it, and again to let go on the way up.' : 'Touch a ring and hold to swing. Let go on the way up.';
+      ctx.font = `800 19px ${FONT}`;
+      const tw = ctx.measureText(tip).width;
+      ctx.globalAlpha = Math.min(1, (10 - world.time) / 0.6);
+      ctx.fillStyle = 'rgba(25,18,45,0.72)';
+      ctx.fillRect(view.w / 2 - tw / 2 - 14, view.h - 196, tw + 28, 34);
+      text(tip, view.w / 2, view.h - 172, 19, '#fdf1cf', 'center', false);
+      ctx.globalAlpha = 1;
+    }
   } else if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
   if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
   if (race) {
