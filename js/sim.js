@@ -601,7 +601,7 @@ function climbing(world, input, dt, stunned) {
   // stand. Each leg eases in and out so the effort shows; the renderer reads the same CLIMB_KEYS.
   const K = [
     [0, q.x + c.rx, q.y + c.ry],
-    [CLIMB_KEYS[0], hangX, q.y + 6],
+    [CLIMB_KEYS[0], hangX, q.y + 11],
     [CLIMB_KEYS[1], hangX, q.y - 14],
     [CLIMB_KEYS[2], hangX + (endX - hangX) * 0.45, q.y - 27],
     [1, endX, q.y - CFG.h],

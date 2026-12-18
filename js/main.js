@@ -495,6 +495,8 @@ function setMode(m) {
   selected = 0;
   if (m === 'title') race = null;
   if (!keep) { keys.clear(); T.touch.fingers.clear(); }
+  // On a touch screen the last tap was on a menu button, not an aim: rings are picked by facing until a ring is touched.
+  if (m === 'play' && T.touch.on) mouse.used = false;
   mouse.down = false;
   jumpEdge = hookEdge = abilityEdge = false;
 }

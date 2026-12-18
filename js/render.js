@@ -169,7 +169,7 @@ function backArmSheet() {
 function armTo(g, img, sx, sy, tx, ty, fromSheet) {
   const dx = tx - sx;
   const dy = ty - sy;
-  const k = Math.max(0.72, Math.min(1.3, Math.hypot(dx, dy) / ARM_LEN));
+  const k = Math.max(0.72, Math.min(1.55, Math.hypot(dx, dy) / ARM_LEN));
   const sz = CELL * HERO_S;
   g.save();
   g.translate(sx, sy);
@@ -211,7 +211,8 @@ function drawClimber(g, cx, feet, f, u, lip, t) {
   const shy = (SHOULDER_Y - HERO_OY) * HERO_S;
   g.imageSmoothingQuality = 'high';
   const back = backArmSheet();
-  if (handsOn && back) armTo(g, back, shx - 2.2, shy + 0.8, lx - 3.5, ly + 0.5, false);
+  // The far arm reaches a little further onto the isle, to the darker glove.
+  if (handsOn && back) armTo(g, back, shx - 2.2, shy + 0.8, lx + 3.5, ly + 0.5, false);
   g.drawImage(sheet, (cell % 5) * CELL, Math.floor(cell / 5) * CELL, CELL, CELL, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
   if (handsOn) armTo(g, sheet, shx, shy, lx, ly + 0.5, true);
   g.restore();
