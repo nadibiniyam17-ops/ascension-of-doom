@@ -1,7 +1,7 @@
 // Screens and HUD for the race and the gear system: the circuit list, the gear workshop, the race
 // HUD, the countdown and the results. Drawing only; main.js owns the state and the rules.
 import * as G from './gear.js';
-import { CIRCUIT, PACES, PLACE_NAMES, rivalGear, prizeFor } from './race.js';
+import { CIRCUIT, PACES, PLACE_NAMES, CLOSE_AFTER, rivalGear, prizeFor } from './race.js';
 
 export const ui = {
   sel: 0,          // circuit: highlighted race
@@ -531,6 +531,12 @@ export function drawRaceHud(env, race) {
     else gap = `-${Math.max(1, Math.round((lead.finished ? summitM : lead.height) - r.height))} m`;
     text(gap, x + 208, y, 14, '#cdd3ff', 'right', false);
   });
+
+  // Once someone is up, the race closes after a while: count it down.
+  if (race.firstT !== null && !race.playerT) {
+    const left = Math.max(0, Math.ceil(CLOSE_AFTER - (race.clock - race.firstT)));
+    text(`Race closes in ${left}s`, x + 109, 26 + rows.length * 25 + 34, 15, left <= 15 ? '#ff8f8f' : '#ffe9b0', 'center', true);
+  }
 
   // Route bar with everyone on it.
   const total = world.platforms[world.camps[0]].y - race.level.top;

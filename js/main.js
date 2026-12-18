@@ -807,7 +807,8 @@ function drawHud() {
   const best = save.best[world.hard ? 'hard' : 'normal'];
   if (race) text(race.def.name, 24, 96, 15, '#ffe9b0', 'left');
   else if (world.endless) text(`best ${save.endlessBest || 0} m`, 24, 96, 15, '#ffe9b0', 'left');
-  else if (best) text(`best ${fmt(best / 1000)}`, 24, 96, 15, '#ffe9b0', 'left');
+  else if (best) text(`${world.hard ? 'hard climb, ' : ''}best ${fmt(best / 1000)}`, 24, 96, 15, '#ffe9b0', 'left');
+  else if (world.hard) text('hard climb: no camps', 24, 96, 15, '#ffe9b0', 'left');
   if (world.storm.active) {
     const gap = Math.max(0, Math.round((world.storm.y - world.player.y - CFG.h) / 10));
     text(`storm ${gap} m below`, 24, 122, 16, gap < 18 ? '#ff8f8f' : '#cdd3ff', 'left');
@@ -862,7 +863,7 @@ function drawOverlay() {
     const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
     if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
     drawButtons();
-    text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : 'Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
+    text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : `Move A/D   Jump SPACE   Line: ${save.lineTap ? 'tap' : 'hold'} MOUSE or E   Reel W/S   Relic Q`, cx, view.h - 46, 17);
     text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
     text(T.touch.on ? 'Tap a button to choose. Turn sideways for the best view.' : 'Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
   } else if (mode === 'circuit') {
