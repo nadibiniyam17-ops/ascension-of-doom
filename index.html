@@ -24,6 +24,13 @@
 <canvas id="game" tabindex="0" aria-label="The Ascension of Doom, a climbing race game"></canvas>
 <div id="boot" role="status">THE ASCENSION OF DOOM<i></i><small>Climbing up…</small></div>
 <noscript><p style="position:fixed;inset:0;margin:0;display:flex;align-items:center;justify-content:center;font:700 20px system-ui,sans-serif;color:#fff;background:#3f93d8">The Ascension of Doom needs JavaScript to run.</p></noscript>
+<script>
+  // If the game has not started after a while (a slow line, or a browser too old for it), say so.
+  setTimeout(function () {
+    var s = document.querySelector('#boot small');
+    if (s) s.textContent = 'Still loading… if this stays, refresh the page or try another browser.';
+  }, 9000);
+</script>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

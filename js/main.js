@@ -155,6 +155,8 @@ window.addEventListener('keydown', (e) => {
   }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
+// A pad that drops out mid-climb pauses the game rather than leaving the climber to fall.
+window.addEventListener('gamepaddisconnected', () => { if (mode === 'play') setMode('pause'); });
 window.addEventListener('blur', () => {
   keys.clear();
   mouse.down = false;
