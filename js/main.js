@@ -674,7 +674,15 @@ function reportHeight() {
   if (runHeight > 5) submit('height', runHeight);
 }
 
+// A short buzz on phones for the hard knocks, if screen shake is on (the same "feel it" switch).
+const BUZZ = { hit: 40, struck: 50, shock: 50, caught: 90, thud: 25, windsave: [30, 40, 30] };
+function buzz(ev) {
+  if (!T.touch.on || !save.shake || !BUZZ[ev]) return;
+  try { navigator.vibrate?.(BUZZ[ev]); } catch { /* not every browser allows it */ }
+}
+
 function handle(ev) {
+  buzz(ev);
   const p = world.player;
   const x = p.x + CFG.w / 2;
   const y = p.y + CFG.h;
