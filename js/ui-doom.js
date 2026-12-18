@@ -109,6 +109,10 @@ export function drawCircuit(env) {
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
   text('THE DOOM CIRCUIT', view.w / 2, y0 + 34, 38, GOLD);
+  // Every race won: the circuit says so.
+  if (CIRCUIT.every((d) => save.circuit.results[d.id] && save.circuit.results[d.id].won)) {
+    text('♛ CHAMPION', x0 + 4, y0 + 30, 18, GOLD, 'left');
+  }
   const power = G.power(save.gear, G.equippedRelic(save));
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
   text(`gear power ${power}`, x0 + W, y0 + 44, 14, '#cdd3ff', 'right');

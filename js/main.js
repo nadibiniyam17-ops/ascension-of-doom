@@ -877,7 +877,8 @@ function drawOverlay() {
     const wins = save.circuit.wins;
     const bests = [save.best.normal && `best summit ${fmt(save.best.normal / 1000)}`, save.best.hard && `hard ${fmt(save.best.hard / 1000)}`, save.endlessBest && `endless ${save.endlessBest} m`].filter(Boolean);
     const solo = bests.length ? bests.join('   ·   ') : save.height ? `highest climb ${save.height} m` : '';
-    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
+    const champion = CIRCUIT.every((d) => save.circuit.results[d.id] && save.circuit.results[d.id].won);
+    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}${champion ? '   ·   ♛ circuit champion' : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
     if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
     drawButtons();
     text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : `Move A/D   Jump SPACE   Line: ${save.lineTap ? 'tap' : 'hold'} MOUSE or E   Reel W/S   Relic Q`, cx, view.h - 46, 17);
@@ -983,7 +984,10 @@ function frame(now) {
       step(world, input);
       jumpEdge = hookEdge = abilityEdge = false;
       if (race) race.tick(world.events);
-      for (let i = 0; i < world.events.length; i++) handle(world.events[i]);
+      for (let i = 0; i < world.events.length; i++) {
+        // One event going wrong must not lose the rest of the step (a camp, the summit).
+        try { handle(world.events[i]); } catch (err) { console.error('event', world.events[i], err); }
+      }
       if (race && mode === 'play' && race.over()) finishRace();
       // The run is recorded for the solo ghost; races and the endless climb have none.
       if (!world.endless && !race && world.time >= recordNext) {
