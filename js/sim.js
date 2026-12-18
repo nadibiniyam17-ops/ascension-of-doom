@@ -537,6 +537,8 @@ function finishStep(world, dt) {
 const CLIMB_REACH = 14;   // how far from the lip the body may be
 const CLIMB_ABOVE = 16;   // the body's top may be this far above the lip...
 const CLIMB_BELOW = 8;    // ...or this far below it
+// When each part of a climb ends, as a share of it: hanging on the lip, the haul up, the knee over.
+export const CLIMB_KEYS = [0.18, 0.52, 0.76];
 
 function startClimb(world, input, dir) {
   const p = world.player;
@@ -590,14 +592,16 @@ function climbing(world, input, dt, stunned) {
   }
   c.t += dt;
   const u = Math.min(1, c.t / world.cfg.climbT);
-  const hangX = c.inward > 0 ? q.x - CFG.w + 4 : q.x + q.w - 4;
+  // Hanging, the body is pressed to the rock face just under the lip.
+  const hangX = c.inward > 0 ? q.x - CFG.w + 7 : q.x + q.w - 7;
   const endX = c.inward > 0 ? q.x + 3 : q.x + q.w - CFG.w - 3;
-  // Grab, heave, swing a knee over, stand: each leg eases in and out so the effort shows.
+  // Catch the lip and drop onto straight arms, haul the chest up to it, roll a knee over the edge,
+  // stand. Each leg eases in and out so the effort shows; the renderer reads the same CLIMB_KEYS.
   const K = [
     [0, q.x + c.rx, q.y + c.ry],
-    [0.2, hangX, q.y - 2],
-    [0.62, hangX, q.y - 20],
-    [0.84, hangX + (endX - hangX) * 0.55, q.y - 29],
+    [CLIMB_KEYS[0], hangX, q.y + 6],
+    [CLIMB_KEYS[1], hangX, q.y - 14],
+    [CLIMB_KEYS[2], hangX + (endX - hangX) * 0.45, q.y - 27],
     [1, endX, q.y - CFG.h],
   ];
   let k = 1;
