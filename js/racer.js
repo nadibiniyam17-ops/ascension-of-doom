@@ -230,6 +230,8 @@ export class Racer {
     this.dither = persona.think ?? 1.4 - 1.3 * sk;
     this.slop = Math.pow(1 - sk, 2) * 0.32;
     this.order = new Map();
+    this.sinceStep = 0;        // ticks since the rival last moved on to a new step
+    this.lastStepN = 0;
   }
 
   get p() { return this.world.player; }
@@ -253,6 +255,19 @@ export class Racer {
     const inp = this.inp;
     resetInput(inp);
     if (this.finished) { step(w, inp); return; }
+
+    // A watchdog. Very rarely a rival can end up repeating something that goes nowhere. If it has
+    // not moved on to a new step in a long while, count the step as failed twice and start it fresh,
+    // so the next try is picked differently instead of the rival standing there for the rest of the race.
+    if (this.stepN !== this.lastStepN) { this.lastStepN = this.stepN; this.sinceStep = 0; }
+    else if (++this.sinceStep > 120 * 25) {
+      this.sinceStep = 0;
+      this.failsAt.set(this.stepN, (this.failsAt.get(this.stepN) || 0) + 2);
+      this.order.delete(this.stepN);
+      this.mode = 'settle';
+      this.d = null;
+      this.stable = 0;
+    }
 
     if (this.mode === 'go') {
       const r = drive(w, this.route, this.d, inp);
