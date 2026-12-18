@@ -39,6 +39,10 @@ export function initRender(c) {
   return ctx;
 }
 
+let touchSigns = false;
+// Tips are worded for the on-screen buttons while those are showing.
+export function setTouchSigns(on) { touchSigns = on; }
+
 let endlessView = false;
 export function setEndlessView(on) {
   endlessView = on;
@@ -1034,12 +1038,13 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     if (s.y < top || s.y > bot) continue;
     g.font = 'bold 17px system-ui, sans-serif';
     g.textAlign = 'center';
-    let tw = s.tw;
-    if (!tw) tw = s.tw = g.measureText(s.text).width;
+    const str = touchSigns && s.touch ? s.touch : s.text;
+    if (s.twFor !== str) { s.tw = g.measureText(str).width; s.twFor = str; }
+    const tw = s.tw;
     g.fillStyle = 'rgba(25,18,45,0.72)';
     g.fillRect(s.x - tw / 2 - 12, s.y - 20, tw + 24, 30);
     g.fillStyle = '#fff';
-    g.fillText(s.text, s.x, s.y);
+    g.fillText(str, s.x, s.y);
   }
 
   // New endless isles are painted as soon as they exist, well above the screen.

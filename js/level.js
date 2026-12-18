@@ -79,24 +79,25 @@ export function buildLevel(seed = LEVEL_SEED) {
     return platforms[to];
   };
   const thorns = (q, offset, w) => hazards.push({ x: q.x + offset, y: q.y - 14, w, h: 14 });
-  const sign = (q, text) => signs.push({ x: q.x + q.w / 2, y: q.y - 92, text });
+  // Each tip has a wording for the on-screen buttons too.
+  const sign = (q, text, touch = text) => signs.push({ x: q.x + q.w / 2, y: q.y - 92, text, touch });
 
   // ---------- Zone 1: Morning Reef ----------
   prev = isle(800, 0, 520, { camp: 0, kind: 'camp' });
-  sign(platforms[prev], 'A / D to run    SPACE to jump');
+  sign(platforms[prev], 'A / D to run    SPACE to jump', '◀ ▶ to run    JUMP to jump');
   const q0 = J(1060, 80, 170);
   sign(q0, 'Fall short? Hold toward the isle to climb up');
   J(1270, 90, 150);
   let q = J(1040, 90, 170);
-  sign(q, 'Aim at a ring, HOLD the mouse (or E)');
+  sign(q, 'Aim at a ring, HOLD the mouse (or E)', 'Touch a ring and HOLD (or hold LINE)');
   q = G([[880, 270]], 690, 250, 220);
-  sign(q, 'Hold W to reel up, SPACE to leap off');
+  sign(q, 'Hold W to reel up, SPACE to leap off', 'Hold ▲ to reel up, JUMP to leap off');
   G([[520, 260]], 370, 240, 200);
   J(170, 85, 150);
   J(360, 95, 140);
   J(560, 90, 130, { kind: 'crumble' });
   q = J(760, 85, 190);
-  sign(q, 'Swing with A / D, let go on the way up');
+  sign(q, 'Swing with A / D, let go on the way up', 'Swing with ◀ ▶, let go on the way up');
   G([[930, 220], [1150, 320]], 1340, 290, 200);
   J(1380, 92, 130, { kind: 'crumble' });
   G([[1200, 245]], 1020, 225, 150, { kind: 'crumble' });

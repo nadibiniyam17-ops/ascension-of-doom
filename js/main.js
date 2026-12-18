@@ -3,11 +3,12 @@ import { buildLevel } from './level.js';
 import { createEndless } from './endless.js';
 import { artReady } from './art.js';
 import { createWorld, respawn, step, windStrength, CFG, STEP } from './sim.js';
-import { view, heroReady, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
+import { view, heroReady, setTouchSigns, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
 import * as audio from './audio.js';
 import * as G from './gear.js';
 import { CIRCUIT, Race, PACES, prizeFor, sanitizeCircuit, FIELD } from './race.js';
 import * as D from './ui-doom.js';
+import * as T from './touch.js';
 
 const og = window.OpenGame?.og ?? null;
 const canvas = document.getElementById('game');
@@ -106,6 +107,7 @@ const any = (list) => list.some((c) => keys.has(c));
 window.addEventListener('keydown', (e) => {
   if (e.code.startsWith('Arrow') || e.code === 'Space' || e.code === 'F3') e.preventDefault();
   audio.unlock();
+  T.touch.on = false;   // a keyboard is in use: the on-screen buttons step aside
   if (e.repeat) return;
   keys.add(e.code);
   if (e.code === 'F3' || e.code === 'Backquote') { showStats = !showStats; return; }
@@ -149,7 +151,21 @@ function pointer(e) {
   mouse.x = ((e.clientX - r.left) / r.width) * view.w;
   mouse.y = ((e.clientY - r.top) / r.height) * view.h;
 }
+const DIRS = ['left', 'right', 'up', 'down'];
+let touchLayout = [];
 canvas.addEventListener('pointermove', (e) => {
+  const finger = T.touch.fingers.get(e.pointerId);
+  if (finger !== undefined) {
+    // A thumb sliding from one arrow to the next changes direction without lifting.
+    pointer(e);
+    if (finger === 'aim') mouse.used = true;
+    else if (DIRS.includes(finger)) {
+      const btn = T.buttonAt(touchLayout, mouse.x, mouse.y);
+      if (btn && DIRS.includes(btn.id)) T.touch.fingers.set(e.pointerId, btn.id);
+    }
+    return;
+  }
+  if (e.pointerType === 'touch') return;
   pointer(e);
   mouse.used = true;
   if (mode === 'circuit') { const r = D.hit(mouse.x, mouse.y); if (r && r.kind === 'race') D.ui.sel = r.i; }
@@ -168,6 +184,24 @@ canvas.addEventListener('pointerdown', (e) => {
   if (e.button !== 0) return;
   // Keep getting this pointer's events even if it leaves the window, so a line let go outside it is let go.
   try { canvas.setPointerCapture?.(e.pointerId); } catch { /* not every pointer can be captured */ }
+  if (e.pointerType === 'touch' || e.pointerType === 'pen') T.touch.on = true;
+  if (mode === 'play' && T.touch.on && e.pointerType !== 'mouse') {
+    touchLayout = T.layout(view, !!(race && race.relic));
+    const btn = T.buttonAt(touchLayout, mouse.x, mouse.y);
+    if (btn && btn.id === 'pause') { setMode('pause'); return; }
+    if (btn) {
+      T.touch.fingers.set(e.pointerId, btn.id);
+      if (btn.id === 'jump') jumpEdge = true;
+      else if (btn.id === 'hook') { hookEdge = true; mouse.used = false; }
+      else if (btn.id === 'ability') abilityEdge = true;
+      return;
+    }
+    // Anywhere else: touch a ring and hold to swing from it, like the mouse.
+    T.touch.fingers.set(e.pointerId, 'aim');
+    mouse.down = true;
+    hookEdge = true;
+    return;
+  }
   if (mode === 'play') {
     mouse.down = true;
     hookEdge = true;
@@ -178,8 +212,15 @@ canvas.addEventListener('pointerdown', (e) => {
     if (i >= 0) choose(i);
   }
 });
-window.addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; });
-window.addEventListener('pointercancel', () => { mouse.down = false; });
+function fingerUp(e) {
+  const finger = T.touch.fingers.get(e.pointerId);
+  if (finger === undefined) return false;
+  T.touch.fingers.delete(e.pointerId);
+  if (finger === 'aim') mouse.down = false;
+  return true;
+}
+window.addEventListener('pointerup', (e) => { if (!fingerUp(e) && e.button === 0) mouse.down = false; });
+window.addEventListener('pointercancel', (e) => { fingerUp(e); mouse.down = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function pollPad() {
@@ -228,12 +269,13 @@ function pollPad() {
 }
 
 function readInput() {
-  input.left = keys.has('KeyA') || keys.has('ArrowLeft') || pad.left;
-  input.right = keys.has('KeyD') || keys.has('ArrowRight') || pad.right;
-  input.up = keys.has('KeyW') || keys.has('ArrowUp') || pad.up;
-  input.down = keys.has('KeyS') || keys.has('ArrowDown') || pad.down;
-  input.jumpHeld = any(JUMP) || pad.jump;
-  input.hookHeld = mouse.down || any(HOOK) || pad.hook;
+  const th = T.touch.fingers.size ? T.held : () => false;
+  input.left = keys.has('KeyA') || keys.has('ArrowLeft') || pad.left || th('left');
+  input.right = keys.has('KeyD') || keys.has('ArrowRight') || pad.right || th('right');
+  input.up = keys.has('KeyW') || keys.has('ArrowUp') || pad.up || th('up');
+  input.down = keys.has('KeyS') || keys.has('ArrowDown') || pad.down || th('down');
+  input.jumpHeld = any(JUMP) || pad.jump || th('jump');
+  input.hookHeld = mouse.down || any(HOOK) || pad.hook || th('hook');
   input.jumpPressed = jumpEdge;
   input.hookPressed = hookEdge;
   input.abilityPressed = abilityEdge;
@@ -354,7 +396,9 @@ function choose(i) {
 // What the circuit and workshop screens draw with, and how their answers are acted on.
 let envCache = null;
 function uiEnv() {
-  return envCache || (envCache = { ctx, view, text, save, font: FONT });
+  if (!envCache) envCache = { ctx, view, text, save, font: FONT, touch: false };
+  envCache.touch = T.touch.on;
+  return envCache;
 }
 function uiKey(code) {
   applyUi(mode === 'circuit' ? D.circuitKey(code, uiEnv()) : D.garageKey(code, uiEnv()));
@@ -391,7 +435,7 @@ function setMode(m) {
   mode = m;
   selected = 0;
   if (m === 'title') race = null;
-  if (!keep) keys.clear();
+  if (!keep) { keys.clear(); T.touch.fingers.clear(); }
   mouse.down = false;
   jumpEdge = hookEdge = abilityEdge = false;
 }
@@ -677,9 +721,10 @@ function drawHud() {
   if (!world.endless && !race) {
     // Route bar.
     const total = world.platforms[world.camps[0]].y - level.top;
+    // With the on-screen buttons up, the bar stops short of the jump button.
     const x = view.w - 30;
-    const y0 = view.h - 60;
-    const len = view.h - 160;
+    const y0 = T.touch.on ? view.h - 220 : view.h - 60;
+    const len = y0 - 100;
     ctx.fillStyle = 'rgba(25,18,45,0.55)';
     ctx.fillRect(x - 3, y0 - len, 6, len);
     for (let c = 1; c < world.camps.length; c++) {
@@ -691,7 +736,11 @@ function drawHud() {
     ctx.fillStyle = '#fff';
     ctx.fillRect(x - 8, y0 - len * me - 5, 16, 10);
   }
-  if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
+  if (T.touch.on) {
+    touchLayout = T.layout(view, !!(race && race.relic));
+    T.draw(ctx, touchLayout, FONT);
+    if (world.time < 10) text('Touch a ring and hold to swing. Let go on the way up.', view.w / 2, view.h - 170, 15, '#fdf1cf');
+  } else if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
   if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
   if (race) {
     D.drawRaceHud(uiEnv(), race);
@@ -714,7 +763,7 @@ function drawOverlay() {
     const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}` : save.best.normal ? `Best summit ${fmt(save.best.normal / 1000)}` : save.height ? `Highest climb ${save.height} m` : '';
     if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
     drawButtons();
-    text('Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
+    text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : 'Move A/D   Jump SPACE   Line: hold MOUSE or E   Reel W/S   Relic Q', cx, view.h - 46, 17);
     text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
     text('Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
   } else if (mode === 'circuit') {
@@ -868,6 +917,7 @@ function frame(now) {
     say(ZONE_NAMES[zone]);
   }
 
+  setTouchSigns(T.touch.on);
   // On the title screen, push the climber below the menu.
   const lift = mode === 'title' ? view.h * 0.27 : 0;
   view.camY -= lift;

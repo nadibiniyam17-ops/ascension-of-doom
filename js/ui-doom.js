@@ -332,6 +332,13 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
   } else if (e.lv >= G.SPEC_LEVEL) {
     const p = slot[e.spec];
     text(`PATH: ${p.name.toUpperCase()}`, dx + 20, y, 12, '#8f8ab0', 'left', false);
+    // The other path is a click away too, not only on the R key.
+    const other = slot[e.spec === 'a' ? 'b' : 'a'].name;
+    const bw = 210;
+    const can = save.embers >= G.RESPEC_COST;
+    rect(ctx, dx + dw - 20 - bw, y - 20, bw, 28, can ? '#3a3560' : '#2a2640');
+    text(`Switch to ${other}  ${G.RESPEC_COST}`, dx + dw - 20 - bw / 2, y - 1, 13, can ? '#fff' : '#8f8ab0', 'center', false);
+    region(dx + dw - 20 - bw, y - 20, bw, 28, 'respec', 0);
     for (const line of wrap(ctx, `600 14px ${font}`, p.blurb, dw - 40)) { y += 18; text(line, dx + 20, y, 14, '#cdd3ff', 'left', false); }
     y += 12;
   }
@@ -465,6 +472,7 @@ export function garageClick(r, env) {
   if (r.kind === 'relic') { ui.relicSel = r.i; return { sound: 'ui' }; }
   if (r.kind === 'buy') return buy(env);
   if (r.kind === 'equip') return garageKey('KeyE', env);
+  if (r.kind === 'respec') return garageKey('KeyR', env);
   return null;
 }
 
@@ -514,8 +522,8 @@ export function drawRaceHud(env, race) {
   // Route bar with everyone on it.
   const total = world.platforms[world.camps[0]].y - race.level.top;
   const bx = view.w - 30;
-  const y0 = view.h - 60;
-  const len = view.h - 260;
+  const y0 = env.touch ? view.h - 220 : view.h - 60;
+  const len = y0 - 200;
   ctx.fillStyle = 'rgba(25,18,45,0.55)';
   ctx.fillRect(bx - 3, y0 - len, 6, len);
   for (let c = 1; c < world.camps.length; c++) {
@@ -544,7 +552,7 @@ export function drawRaceHud(env, race) {
   for (const o of off) {
     const { r, sy } = o;
     const up = sy <= 40;
-    const ay = up ? 74 : screenH - 74;
+    const ay = up ? 74 : screenH - (env.touch ? 230 : 74);
     let ax = Math.max(270, Math.min(view.w - 270, o.sx));
     for (const q of placed) if (q.up === up && Math.abs(q.x - ax) < 96) ax = q.x + 96;
     placed.push({ x: ax, up });
@@ -565,8 +573,9 @@ export function drawRaceHud(env, race) {
     const full = info.lv[relic.lv - 1].cd;
     const left = p.abilityCd;
     const ready = left <= 0;
+    // Bottom left, or under the ember count when the thumb buttons are there.
     const rx = 24;
-    const ry = view.h - 78;
+    const ry = env.touch ? 166 : view.h - 78;
     rect(ctx, rx, ry, 232, 54, 'rgba(25,18,45,0.68)');
     icon(ctx, 'relic', rx + 28, ry + 27, 30, ready ? '#ffb86b' : '#6e6a85');
     text(info.name, rx + 54, ry + 22, 15, ready ? '#fff' : '#a9a4c4', 'left', false);
@@ -574,7 +583,7 @@ export function drawRaceHud(env, race) {
     ctx.fillRect(rx + 54, ry + 33, 160, 8);
     ctx.fillStyle = ready ? '#9dff9d' : GOLD;
     ctx.fillRect(rx + 54, ry + 33, 160 * (ready ? 1 : 1 - left / full), 8);
-    text(ready ? 'Q  ready' : `${left.toFixed(1)}s`, rx + 218, ry + 22, 13, ready ? '#9dff9d' : '#cdd3ff', 'right', false);
+    text(ready ? (env.touch ? 'ready' : 'Q  ready') : `${left.toFixed(1)}s`, rx + 218, ry + 22, 13, ready ? '#9dff9d' : '#cdd3ff', 'right', false);
     if (p.surgeT > 0) text(`reach ${p.surgeT.toFixed(1)}s`, rx + 54, ry - 6, 13, '#8ff0ff', 'left', true);
   }
 
@@ -584,7 +593,10 @@ export function drawRaceHud(env, race) {
     text(f.text, view.w / 2, 168 + i * 24, 18, f.color);
   });
   ctx.globalAlpha = 1;
-  if (race.world.cfg.windSaves > 0 || race.world.saves > 0) text(`second wind x${race.world.saves}`, 24, view.h - 92 - (relic ? 40 : 0), 13, '#7be0a6', 'left', true);
+  if (race.world.cfg.windSaves > 0 || race.world.saves > 0) {
+    const wy = env.touch ? 166 + (relic ? 72 : 10) : view.h - 92 - (relic ? 40 : 0);
+    text(`second wind x${race.world.saves}`, 24, wy, 13, '#7be0a6', 'left', true);
+  }
 }
 
 // Lightning from one climber to another, drawn in screen units.
