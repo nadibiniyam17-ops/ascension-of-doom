@@ -161,7 +161,7 @@ export function createEndless(seed = 1) {
       else if ((pick -= wOne) < 0) step = tryGrapple(d, s, false);
       else if ((pick -= wTwo) < 0) step = tryGrapple(d, s, 2);
       else if ((pick -= wThree) < 0) step = tryGrapple(d, s, 3);
-      else if ((pick -= wFour) < 0) step = tryGrapple(d, s, 4);
+      else if (pick < wFour) step = tryGrapple(d, s, 4);
       else step = tryGrapple(d, s, 5);
       // A chain that nothing can make is never handed out.
       if (step && roomFor(step.platforms, step.rings) && (step.rings.length < 2 || (yield* passableCo(a, step.target, step.rings, { platforms: platforms.slice(-14), anchors: anchors.slice(-12), hazards: level.hazards.slice(-8), droppers: level.droppers.slice(-8) })))) chosen = step;

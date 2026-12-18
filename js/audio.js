@@ -14,7 +14,6 @@ let windGain = null;
 let noise = null;
 let muted = false;
 let hostMuted = false;
-let timer = 0;
 let player = null;
 let amb = null;
 let birdsTarget = 1;
@@ -69,7 +68,7 @@ export function unlock() {
   amb = createAmbience(ac, sfxBus, noise);
   amb.set(birdsTarget, Math.max(zoneStorm, nearStorm));
   let last = ac.currentTime;
-  timer = setInterval(() => {
+  setInterval(() => {
     if (ac.state !== 'running') return;
     if (player && musicOn) player.tick();
     const now = ac.currentTime;

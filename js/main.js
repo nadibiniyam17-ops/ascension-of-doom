@@ -851,7 +851,7 @@ function drawHud() {
   if (T.touch.on) {
     touchLayout = T.layout(view, !!(race && race.relic));
     T.draw(ctx, touchLayout, FONT);
-    if (world.time < 10) text('Touch a ring and hold to swing. Let go on the way up.', view.w / 2, view.h - 170, 15, '#fdf1cf');
+    if (world.time < 10) text(save.lineTap ? 'Touch a ring to grab it, and again to let go on the way up.' : 'Touch a ring and hold to swing. Let go on the way up.', view.w / 2, view.h - 170, 15, '#fdf1cf');
   } else if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
   if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
   if (race) {
@@ -881,7 +881,7 @@ function drawOverlay() {
     const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}${champion ? '   ·   ♛ circuit champion' : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
     if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
     drawButtons();
-    text(T.touch.on ? 'Run ◀ ▶   JUMP   hold LINE or touch a ring   ▲ ▼ reel' : `Move A/D   Jump SPACE   Line: ${save.lineTap ? 'tap' : 'hold'} MOUSE or E   Reel W/S   Relic Q`, cx, view.h - 46, 17);
+    text(T.touch.on ? `Run ◀ ▶   JUMP   ${save.lineTap ? 'tap' : 'hold'} LINE or touch a ring   ▲ ▼ reel` : `Move A/D   Jump SPACE   Line: ${save.lineTap ? 'tap' : 'hold'} MOUSE or E   Reel W/S   Relic Q`, cx, view.h - 46, 17);
     text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
     text(T.touch.on ? 'Tap a button to choose. Turn sideways for the best view.' : 'Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
   } else if (mode === 'circuit') {
@@ -1075,7 +1075,7 @@ function frame(now) {
     say(ZONE_NAMES[zone]);
   }
 
-  setTouchSigns(T.touch.on);
+  setTouchSigns(T.touch.on, save.lineTap);
   // On the title screen, push the climber below the menu.
   const lift = mode === 'title' ? view.h * 0.27 : 0;
   view.camY -= lift;

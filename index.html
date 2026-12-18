@@ -30,7 +30,16 @@
     var s = document.querySelector('#boot small');
     if (s) s.textContent = 'Still loading… if this stays, refresh the page or try another browser.';
   }, 9000);
+  // Right after an update, a browser can hold some old files and some new ones for a few minutes.
+  // If the game's files don't fit together, say how to fix it instead of hanging on the loading screen.
+  function stale() {
+    var s = document.querySelector('#boot small');
+    if (s) s.textContent = 'The game was just updated. Refresh the page to load the new version.';
+  }
+  window.addEventListener('error', function (e) {
+    if (document.getElementById('boot') && /import|export|module/i.test(String(e.message))) stale();
+  });
 </script>
-<script type="module" src="js/main.js"></script>
+<script type="module" src="js/main.js" onerror="stale()"></script>
 </body>
 </html>

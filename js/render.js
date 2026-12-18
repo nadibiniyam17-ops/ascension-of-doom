@@ -40,8 +40,15 @@ export function initRender(c) {
 }
 
 let touchSigns = false;
+let tapSigns = false;
+// With the line set to tap to toggle, the signs that say "hold" say "tap" instead.
+function tapWords(str) {
+  return str.replace('HOLD the mouse (or E)', 'TAP the mouse (or E)')
+    .replace('Touch a ring and HOLD (or hold LINE)', 'Touch a ring (or tap LINE)')
+    .replace('let go on the way up', 'tap again to let go on the way up');
+}
 // Tips are worded for the on-screen buttons while those are showing.
-export function setTouchSigns(on) { touchSigns = on; }
+export function setTouchSigns(on, tap = false) { touchSigns = on; tapSigns = tap; }
 
 let endlessView = false;
 export function setEndlessView(on) {
@@ -1075,7 +1082,8 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     if (s.y < top || s.y > bot) continue;
     g.font = 'bold 17px system-ui, sans-serif';
     g.textAlign = 'center';
-    const str = touchSigns && s.touch ? s.touch : s.text;
+    let str = touchSigns && s.touch ? s.touch : s.text;
+    if (tapSigns) str = tapWords(str);
     if (s.twFor !== str) { s.tw = g.measureText(str).width; s.twFor = str; }
     const tw = s.tw;
     g.fillStyle = 'rgba(25,18,45,0.72)';
