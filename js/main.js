@@ -246,7 +246,12 @@ function fingerUp(e) {
   if (finger === 'aim') mouse.down = false;
   return true;
 }
-window.addEventListener('pointerup', (e) => { if (!fingerUp(e) && e.button === 0) mouse.down = false; });
+window.addEventListener('pointerup', (e) => {
+  // On phones the browser only lets sound start when a touch ends, not when it begins.
+  if (e.pointerType !== 'mouse') audio.unlock();
+  if (!fingerUp(e) && e.button === 0) mouse.down = false;
+});
+window.addEventListener('touchend', () => audio.unlock(), { passive: true });
 window.addEventListener('pointercancel', (e) => { fingerUp(e); mouse.down = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
