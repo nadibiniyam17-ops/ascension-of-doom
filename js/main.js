@@ -645,7 +645,12 @@ function handle(ev) {
     case 'climbed': emit(x, y, 10, '#fdf1cf', 120, 300, 4); break;
     case 'land': emit(x, y, 9, '#fdf1cf', 130, 300, 4); break;
     case 'thud': emit(x, y, 20, '#fdf1cf', 210, 380, 5); shake = Math.max(shake, 5); audio.sfx('land'); break;
-    case 'hook': { const a = world.anchors[p.rope]; emit(a.x, a.y, 10, '#ffe27a', 200, 0, 4); break; }
+    case 'hook': {
+      // The line can be gone again by the end of the same step (the ring snapped, a hit, the storm).
+      const a = world.anchors[p.rope] || world.anchors[p.lastRope];
+      if (a) emit(a.x, a.y, 10, '#ffe27a', 200, 0, 4);
+      break;
+    }
     case 'fling': emit(x, p.y + 18, 18, '#8ff0ff', 260, 0, 5); break;
     case 'crumble': emit(x, y + 10, 16, '#cfa877', 170, 900, 6); break;
     case 'snap': emit(x, p.y - 20, 14, '#ff9a70', 200, 800, 5); break;
