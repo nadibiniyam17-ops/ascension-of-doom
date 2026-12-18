@@ -44,6 +44,7 @@ if (!isObj(save.splits)) save.splits = {};
 for (const k of Object.keys(save.splits)) if (!Array.isArray(save.splits[k])) delete save.splits[k];
 for (const k of Object.keys(save.ghost)) if (!Array.isArray(save.ghost[k])) delete save.ghost[k];
 save.height = Math.max(0, +save.height || 0);
+save.lineTap = !!save.lineTap;
 save.endlessBest = Math.max(0, +save.endlessBest || 0);
 {
   // A saved climb has to point at a real camp of today's mountain, or it is dropped.
@@ -303,6 +304,15 @@ function readInput() {
   input.hookHeld = mouse.down || any(HOOK) || pad.hook || th('hook');
   input.jumpPressed = jumpEdge;
   input.hookPressed = hookEdge;
+  if (save.lineTap) {
+    // Tap to toggle: one press throws the line and it stays on until the next press (or a leap off).
+    const p = world.player;
+    if (hookEdge) {
+      if (p.rope >= 0) { lineLatched = false; input.hookPressed = false; }
+      else lineLatched = true;
+    } else if (lineLatched && p.rope < 0 && p.hookT <= 0) lineLatched = false;   // nothing caught, or let go
+    input.hookHeld = lineLatched;
+  }
   input.abilityPressed = abilityEdge;
   input.aimActive = mouse.used;
   input.aimX = mouse.x + view.camX;
@@ -325,7 +335,7 @@ function menuItems() {
       return list;
     }
     if (page === 'reset') return [{ id: 'keep', label: 'Keep my progress' }, { id: 'erase', label: 'Yes, erase everything' }];
-    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
+    if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'line', label: `Line: ${save.lineTap ? 'tap to toggle' : 'hold'}` }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
     return [
       { id: 'race', label: 'Race the Circuit' },
       { id: 'garage', label: 'Gear Workshop' },
@@ -394,7 +404,7 @@ function choose(i) {
     case 'keep': page = 'settings'; selected = 0; break;
     case 'erase': {
       // Everything earned goes; how the game is set up (sound, graphics, shake) stays.
-      const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake };
+      const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake, lineTap: save.lineTap };
       for (const k of Object.keys(save)) delete save[k];
       Object.assign(save, { run: null, best: {}, ghost: {}, splits: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
       for (const r of G.RELICS) save.relics[r.id] = 0;
@@ -426,6 +436,7 @@ function choose(i) {
       break;
     }
     case 'shake': save.shake = !save.shake; persist(); break;
+    case 'line': save.lineTap = !save.lineTap; lineLatched = false; persist(); break;
     case 'full':
       if (og?.fullscreen?.request) og.fullscreen.request();
       else if (document.fullscreenElement) document.exitFullscreen?.();
@@ -902,6 +913,7 @@ let readySent = false;
 let stepTime = 0;
 let fireworkT = 0;
 let reachFlash = 0;
+let lineLatched = false;   // the line is on in tap-to-toggle mode
 
 function ghostAt(time) {
   const g = save.ghost[world.hard ? 'hard' : 'normal'];
