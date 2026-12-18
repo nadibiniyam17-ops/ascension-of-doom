@@ -14,7 +14,6 @@ let windGain = null;
 let noise = null;
 let muted = false;
 let hostMuted = false;
-let zone = 0;
 let timer = 0;
 let player = null;
 let amb = null;
@@ -22,7 +21,6 @@ let birdsTarget = 1;
 let zoneStorm = 0;
 let nearStorm = 0;
 let clips = null;
-let windGain2 = null;
 let windFilter = null;
 
 export function unlock() {
@@ -125,7 +123,6 @@ export function status() { return { state: ac ? ac.state : 'none', clips: clips 
 export function setMuted(v) { muted = v; apply(); }
 export function setHostMuted(v) { hostMuted = v; apply(); }
 export function setZone(z) {
-  zone = z;
   player?.setZone(z);
   // Sunny zones have birds, the last one has the storm.
   birdsTarget = [1, 0.5, 0][Math.max(0, Math.min(2, Math.round(z)))];
@@ -144,8 +141,13 @@ export function suspend(v) {
 }
 // How hard the wind blows right now, 0 to 1 and a bit. It sets both how loud and how high the howl is,
 // so a calm is quiet and low and a slam is loud and shrill.
+let windSet = -1;
 export function setWind(level) {
   if (!windGain) return;
+  // Called every frame: only schedule a change when the wind has really moved, so the
+  // automation list does not grow by sixty entries a second for as long as the game runs.
+  if (Math.abs(level - windSet) < 0.02) return;
+  windSet = level;
   const t = ac.currentTime;
   windGain.gain.setTargetAtTime(Math.pow(Math.min(1.4, level), 1.3) * 0.5, t, 0.12);
   if (windFilter) {

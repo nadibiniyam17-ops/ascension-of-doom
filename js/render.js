@@ -31,6 +31,7 @@ let beam = null;
 let scenery = [];
 let zoneTops = [0, -2800, -5500];
 let builtFor = '';
+let builtLevel = null;
 
 export function initRender(c) {
   canvas = c;
@@ -47,8 +48,11 @@ export function setEndlessView(on) {
 export function buildSprites(world, level) {
   const k = view.k;
   const key = k.toFixed(3);
-  if (key === builtFor) return;
+  // Isle pictures belong to one level: a race course and the solo climb share no shapes, so a new
+  // level always repaints them, even at the same screen size.
+  if (key === builtFor && level === builtLevel) return;
   builtFor = key;
+  builtLevel = level;
   // An endless world can hold thousands of isles; only paint those near the climber now.
   const py = world.player.y;
   sprites = world.platforms.map((q, i) => (endlessView && Math.abs(q.y - py) > 3000 ? null : isleSprite(q, i, k)));
@@ -125,7 +129,11 @@ export function resetScarf(x, y) {
 // 11 rope hang (no front arm), 12 the front arm on its own. See tools/blender/hero_sheet.py.
 const sheet = new Image();
 let sheetReady = false;
-sheet.onload = () => { sheetReady = true; };
+// The game waits for this (as for the other pictures), so the climber never pops from the stand-in drawing to the real one.
+export const heroReady = new Promise((done) => {
+  sheet.onload = () => { sheetReady = true; done(); };
+  sheet.onerror = () => done();
+});
 sheet.src = 'assets/hero-sheet.png';
 const CELL = 128;
 const HERO_S = 45.8 / CELL;      // game px per sheet px

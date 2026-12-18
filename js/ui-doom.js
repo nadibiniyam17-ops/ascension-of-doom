@@ -1,8 +1,7 @@
 // Screens and HUD for the race and the gear system: the circuit list, the gear workshop, the race
 // HUD, the countdown and the results. Drawing only; main.js owns the state and the rules.
 import * as G from './gear.js';
-import { CIRCUIT, PACES, PLACE_PRIZE, PLACE_NAMES, rivalGear, prizeFor } from './race.js';
-import { CFG } from './sim.js';
+import { CIRCUIT, PACES, PLACE_NAMES, rivalGear, prizeFor } from './race.js';
 
 export const ui = {
   sel: 0,          // circuit: highlighted race
@@ -470,10 +469,11 @@ export function garageClick(r, env) {
 }
 
 // ---------- In a race ----------
+const CFG_HALF = 11;   // half a climber's width
 const fmtT = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
-export function drawRaceHud(env, race, mode) {
-  const { ctx, view, text, save, font } = env;
+export function drawRaceHud(env, race) {
+  const { ctx, view, text } = env;
   const world = race.world;
   // Embers.
   ctx.fillStyle = '#ffb347';
@@ -488,6 +488,7 @@ export function drawRaceHud(env, race, mode) {
 
   // Standings.
   const rows = race.standings();
+  const summitM = (world.platforms[world.camps[0]].y - race.level.top) / 10;
   const x = view.w - 232;
   rect(ctx, x, 14, 218, 26 + rows.length * 25, 'rgba(25,18,45,0.62)');
   text('RACE', x + 12, 32, 12, '#8f8ab0', 'left', false);
@@ -505,7 +506,8 @@ export function drawRaceHud(env, race, mode) {
     let gap;
     if (r.finished) gap = fmtT(r.t);
     else if (i === 0) gap = '';
-    else gap = `-${Math.max(1, Math.round(lead.finished ? 99 : lead.height - r.height))} m`;
+    // Behind a climber still on the way: the gap to them. Behind a finisher: what is left to the summit.
+    else gap = `-${Math.max(1, Math.round((lead.finished ? summitM : lead.height) - r.height))} m`;
     text(gap, x + 208, y, 14, '#cdd3ff', 'right', false);
   });
 
@@ -530,20 +532,28 @@ export function drawRaceHud(env, race, mode) {
   for (const r of race.racers) mark(r.finished ? total / 10 : r.height(), r.persona.color, false);
   mark(race.heightOf(world), '#fff', true);
 
-  // Where the rivals are when they are off the screen.
+  // Where the rivals are when they are off the screen. Markers that would land on top of each other
+  // are nudged apart sideways, so every name stays readable.
   const screenH = view.h;
-  for (const r of race.racers) {
-    if (r.finished) continue;
-    const sy = r.p.y - view.camY;
-    if (sy > 40 && sy < screenH - 40) continue;
+  const placed = [];
+  const off = race.racers
+    .filter((r) => !r.finished)
+    .map((r) => ({ r, sy: r.p.y - view.camY, sx: r.p.x + CFG_HALF - view.camX }))
+    .filter((o) => o.sy <= 40 || o.sy >= screenH - 40)
+    .sort((a, b) => a.sx - b.sx);
+  for (const o of off) {
+    const { r, sy } = o;
     const up = sy <= 40;
     const ay = up ? 74 : screenH - 74;
-    const ax = Math.max(270, Math.min(view.w - 270, r.p.x - view.camX));
+    let ax = Math.max(270, Math.min(view.w - 270, o.sx));
+    for (const q of placed) if (q.up === up && Math.abs(q.x - ax) < 96) ax = q.x + 96;
+    placed.push({ x: ax, up });
     ctx.fillStyle = r.persona.color;
     ctx.beginPath();
     if (up) { ctx.moveTo(ax, ay - 10); ctx.lineTo(ax - 10, ay + 7); ctx.lineTo(ax + 10, ay + 7); } else { ctx.moveTo(ax, ay + 10); ctx.lineTo(ax - 10, ay - 7); ctx.lineTo(ax + 10, ay - 7); }
     ctx.fill();
-    const d = Math.round(Math.abs(sy < 0 ? sy : sy - screenH) / 10);
+    // Metres from you, the same measure the standings use.
+    const d = Math.max(1, Math.round(Math.abs(world.player.y - r.p.y) / 10));
     text(`${r.persona.name} ${d} m`, ax, up ? ay + 24 : ay - 14, 12, r.persona.color, 'center', true);
   }
 
@@ -657,8 +667,11 @@ export function drawResults(env, race, sum) {
   text('EARNED', x0 + 40, y, 15, GOLD, 'left', false);
   text(`${sum.prize + sum.embers} embers`, x0 + W - 40, y, 22, GOLD, 'right', false);
   y += 30;
-  if (sum.firstWin) text('First win on this course: purse x1.5', cx, y, 15, '#9dff9d');
-  else if (sum.unlocked) text(`New race unlocked: ${sum.unlocked}`, cx, y, 15, '#9dff9d');
-  if (sum.newBest) text('New best time!', cx, y + (sum.firstWin || sum.unlocked ? 22 : 0), 15, GOLD);
+  const notes = [];
+  if (sum.firstWin) notes.push(['First win on this course: purse x1.5', '#9dff9d']);
+  if (sum.unlocked) notes.push([`New race unlocked: ${sum.unlocked}`, '#9dff9d']);
+  if (sum.newBest) notes.push(['New best time!', GOLD]);
+  if (race.dnf) notes.push(['The race was called before you reached the summit.', '#ffb4a2']);
+  notes.forEach(([str, color], i) => text(str, cx, y + i * 22, 15, color));
   text(`${save.embers} embers to spend`, cx, y0 + 500, 15, '#cdd3ff');
 }

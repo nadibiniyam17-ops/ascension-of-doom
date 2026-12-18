@@ -284,7 +284,10 @@ export class Race {
     }
     if (!best || !lv || !best.shock(lv.dur)) {
       me.abilityCd = 0.8;           // nobody to hit: no penalty
-      this.world.events.push('nobolt');
+      // A fizzle, not a thunderclap: the strike's own sound and sparks are swapped for a dud.
+      const ev = this.world.events;
+      const at = ev.indexOf('bolt');
+      if (at >= 0) ev[at] = 'nobolt'; else ev.push('nobolt');
       return;
     }
     this.bolts++;

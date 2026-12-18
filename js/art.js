@@ -2,7 +2,7 @@
 // Light comes from the upper left throughout.
 
 import { PROPS } from './props-atlas.js';
-import { ISLE_BINS, ISLE_SC, ISLE_PAD, ISLE_TOP } from './isles-atlas.js';
+import { ISLE_BINS, ISLE_PAD, ISLE_TOP } from './isles-atlas.js';
 import { GRASS_BINS, GRASS_PAD, GRASS_TOP } from './grass-atlas.js';
 
 const TAU = Math.PI * 2;

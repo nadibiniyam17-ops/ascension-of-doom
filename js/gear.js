@@ -153,9 +153,6 @@ export function activeSets(g) {
 // The numbers a world plays by when this gear is worn. Pass a world's race rules in `extra`.
 export function mods(g, relic = null, extra = null) {
   const m = {};
-  let embers = 0;
-  let prize = 0;
-  let magnet = 0;
   for (const s of SLOTS) {
     const { lv, spec } = g[s.id];
     if (!lv) continue;
@@ -164,9 +161,9 @@ export function mods(g, relic = null, extra = null) {
   }
   for (const set of activeSets(g)) applyFx(m, set.fx, 1);
   const charm = g.charm;
-  embers = (m.embers || 0);
-  prize = (m.prize || 0);
-  magnet = (m.magnet || 0);
+  const embers = m.embers || 0;
+  const prize = m.prize || 0;
+  const magnet = m.magnet || 0;
   delete m.embers; delete m.prize; delete m.magnet;
   m.windSaves = windSaves('charm', charm.lv, charm.spec);
   m.emberMul = 1 + embers;

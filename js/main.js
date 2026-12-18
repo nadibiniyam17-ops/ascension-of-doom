@@ -3,7 +3,7 @@ import { buildLevel } from './level.js';
 import { createEndless } from './endless.js';
 import { artReady } from './art.js';
 import { createWorld, respawn, step, windStrength, CFG, STEP } from './sim.js';
-import { view, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
+import { view, heroReady, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
 import * as audio from './audio.js';
 import * as G from './gear.js';
 import { CIRCUIT, Race, PACES, prizeFor, sanitizeCircuit, FIELD } from './race.js';
@@ -119,16 +119,18 @@ window.addEventListener('keydown', (e) => {
   } else if (mode === 'circuit' || mode === 'garage') {
     uiKey(e.code);
   } else if (mode === 'grid') {
-    if (e.code === 'Escape') { race = null; setMode('circuit'); }
+    if (e.code === 'Escape') { openCircuit(); }
   } else {
     const items = menuItems();
     if (!items.length) return;
-    if (e.code === 'Escape' && mode === 'title' && page !== 'main') { page = 'main'; selected = 0; audio.sfx('ui'); }
-    else if (e.code === 'ArrowUp' || e.code === 'KeyW') { selected = (selected + items.length - 1) % items.length; audio.sfx('ui'); }
-    else if (e.code === 'ArrowDown' || e.code === 'KeyS') { selected = (selected + 1) % items.length; audio.sfx('ui'); }
+    // The results buttons sit in a row, so left and right move along it as well.
+    const prev = e.code === 'ArrowUp' || e.code === 'KeyW' || (mode === 'results' && (e.code === 'ArrowLeft' || e.code === 'KeyA'));
+    const next = e.code === 'ArrowDown' || e.code === 'KeyS' || (mode === 'results' && (e.code === 'ArrowRight' || e.code === 'KeyD'));
+    if (prev) { selected = (selected + items.length - 1) % items.length; audio.sfx('ui'); }
+    else if (next) { selected = (selected + 1) % items.length; audio.sfx('ui'); }
     else if (e.code === 'Enter' || e.code === 'Space') choose(selected);
-    else if (e.code === 'Escape' && mode === 'results') openCircuit();
-    else if ((e.code === 'Escape' || e.code === 'KeyP') && mode === 'pause') setMode('play');
+    else if (e.code === 'KeyP' && mode === 'pause') setMode('play');
+    else if (e.code === 'Escape' || e.code === 'Backspace') menuBack();
   }
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
@@ -164,6 +166,8 @@ canvas.addEventListener('pointerdown', (e) => {
   pointer(e);
   mouse.used = true;
   if (e.button !== 0) return;
+  // Keep getting this pointer's events even if it leaves the window, so a line let go outside it is let go.
+  try { canvas.setPointerCapture?.(e.pointerId); } catch { /* not every pointer can be captured */ }
   if (mode === 'play') {
     mouse.down = true;
     hookEdge = true;
@@ -175,11 +179,16 @@ canvas.addEventListener('pointerdown', (e) => {
   }
 });
 window.addEventListener('pointerup', (e) => { if (e.button === 0) mouse.down = false; });
+window.addEventListener('pointercancel', () => { mouse.down = false; });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
 function pollPad() {
   const g = navigator.getGamepads?.()[0];
-  if (!g) return;
+  if (!g) {
+    // A pad unplugged mid-press would otherwise leave its buttons held for ever.
+    for (const k in pad) pad[k] = false;
+    return;
+  }
   const b = (i) => !!g.buttons[i]?.pressed;
   const jump = b(0);
   const hook = b(2) || b(5) || b(7);
@@ -204,14 +213,16 @@ function pollPad() {
     if (back && !pad.back) uiKey('Escape');
     if (ability && !pad.ability) uiKey('KeyE');
   } else if (mode === 'grid') {
-    if (back && !pad.back) { race = null; setMode('circuit'); }
+    if (back && !pad.back) { openCircuit(); }
   } else {
     const n = menuItems().length;
-    if (!n) return;
-    if (up && !pad.up) selected = (selected + n - 1) % n;
-    if (down && !pad.down) selected = (selected + 1) % n;
-    if (jump && !pad.jump) { audio.unlock(); choose(selected); }
-    else if (start && !pad.start && mode === 'pause') setMode('play');
+    if (n) {
+      if ((up && !pad.up) || (mode === 'results' && left && !pad.left)) selected = (selected + n - 1) % n;
+      if ((down && !pad.down) || (mode === 'results' && right && !pad.right)) selected = (selected + 1) % n;
+      if (jump && !pad.jump) { audio.unlock(); choose(selected); }
+      else if (start && !pad.start && mode === 'pause') setMode('play');
+      else if (back && !pad.back) menuBack();
+    }
   }
   Object.assign(pad, { left, right, up, down, jump, hook, start, ability, back });
 }
@@ -261,7 +272,7 @@ function menuItems() {
       { id: 'sound', label: sound },
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
-      { id: 'full', label: 'Fullscreen' },
+      { id: 'full', label: document.fullscreenElement ? 'Leave fullscreen' : 'Fullscreen' },
       { id: race ? 'forfeit' : 'title', label: race ? 'Leave the race' : 'Quit to title' },
     ];
   }
@@ -325,7 +336,11 @@ function choose(i) {
       break;
     case 'sound': toggleSound(); break;
     case 'shake': save.shake = !save.shake; persist(); break;
-    case 'full': og?.fullscreen?.request?.(); if (!og) document.documentElement.requestFullscreen?.(); break;
+    case 'full':
+      if (og?.fullscreen?.request) og.fullscreen.request();
+      else if (document.fullscreenElement) document.exitFullscreen?.();
+      else document.documentElement.requestFullscreen?.()?.catch?.(() => {});
+      break;
     case 'title': page = 'main'; setMode('title'); break;
     case 'gfx':
       save.quality = save.quality === 'low' ? 'auto' : 'low';
@@ -358,19 +373,37 @@ function applyUi(res) {
 
 function openCircuit() {
   race = null;
-  level = normalLevel;
-  setEndlessView(false);
+  if (level !== normalLevel) {
+    // A calm backdrop of the home mountain behind the menus, whatever was being played before.
+    level = normalLevel;
+    setEndlessView(false);
+    world = createWorld(level);
+    buildSprites(world, level);
+    updateCamera(world, 1, 0, true);
+  }
   D.ui.sel = Math.max(0, Math.min(save.circuit.unlocked, CIRCUIT.length) - 1);
   setMode('circuit');
 }
 
 function setMode(m) {
+  // Keys held through the countdown carry into the race, so a runner can be leaning off the line at GO.
+  const keep = m === 'play' && mode === 'grid';
   mode = m;
   selected = 0;
   if (m === 'title') race = null;
-  keys.clear();
+  if (!keep) keys.clear();
   mouse.down = false;
   jumpEdge = hookEdge = abilityEdge = false;
+}
+
+// Escape, Backspace or the pad's B: one step back from whatever menu is up.
+function menuBack() {
+  if (mode === 'pause') setMode('play');
+  else if (mode === 'results') openCircuit();
+  else if (mode === 'win' || mode === 'over') { page = 'main'; setMode('title'); }
+  else if (mode === 'title' && page !== 'main') { page = 'main'; selected = 0; }
+  else return;
+  audio.sfx('ui');
 }
 
 function toggleSound() {
@@ -381,6 +414,7 @@ function toggleSound() {
 
 // ---------- Runs ----------
 function startRun(hard, resume) {
+  race = null;
   if (level !== normalLevel) {
     level = normalLevel;
     setEndlessView(false);
@@ -399,12 +433,14 @@ function startRun(hard, resume) {
   newBest = false;
   runHeight = 0;
   zoneName = -1;
+  buildSprites(world, level);
   resetScarf(world.player.x, world.player.y);
   updateCamera(world, 1, 0, true);
   setMode('play');
 }
 
 function startEndless() {
+  race = null;
   const e = createEndless((Math.random() * 1e9) >>> 0);
   level = e.level;
   setEndlessView(true);
@@ -442,6 +478,9 @@ function startRace(i) {
 }
 
 function finishRace() {
+  // Paid out once, however the race ended.
+  if (race.paid) return;
+  race.paid = true;
   const def = race.def;
   const dnf = !!race.dnf;
   const place = race.place || FIELD;
@@ -458,11 +497,14 @@ function finishRace() {
   }
   const bestTime = prior && prior.time ? prior.time : 0;
   const newBestTime = !dnf && (!bestTime || time < bestTime);
-  save.circuit.results[def.id] = {
-    place: prior ? Math.min(prior.place, place) : place,
-    time: dnf ? bestTime : newBestTime ? time : bestTime,
-    won: !!(prior && prior.won) || (!dnf && place === 1),
-  };
+  // A race called before you reached the top is not a placing: the circuit keeps what it had.
+  if (!dnf) {
+    save.circuit.results[def.id] = {
+      place: prior ? Math.min(prior.place, place) : place,
+      time: newBestTime ? time : bestTime,
+      won: !!(prior && prior.won) || place === 1,
+    };
+  }
   save.circuit.races++;
   if (!dnf && place === 1) save.circuit.wins++;
   save.embers += prize + embers;
@@ -652,7 +694,7 @@ function drawHud() {
   if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
   if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
   if (race) {
-    D.drawRaceHud(uiEnv(), race, mode);
+    D.drawRaceHud(uiEnv(), race);
     if (goT > 0) {
       ctx.globalAlpha = Math.min(1, goT * 2);
       text('GO!', view.w / 2, view.h * 0.36, 110 + (0.8 - goT) * 30, '#9dff9d');
@@ -718,7 +760,6 @@ let windowN = 0;
 let slowWindows = 0;
 let readySent = false;
 let stepTime = 0;
-let ambientTime = 3;
 
 function ghostAt(time) {
   const g = save.ghost[world.hard ? 'hard' : 'normal'];
@@ -789,11 +830,6 @@ function frame(now) {
     }
     if (Math.hypot(hero.vx, hero.vy) > 620 && hero.ground < 0) {
       emit(hero.x + CFG.w / 2, hero.y + 8 + Math.random() * 20, 1, 'rgba(255,255,255,0.8)', 14, 0, 4);
-    }
-    ambientTime -= dt;
-    if (ambientTime <= 0) {
-      const z = Math.round(zoneAt(hero.y));
-      ambientTime = 4 + Math.random() * 7;
     }
     adapt(ms);
   } else {
@@ -906,10 +942,11 @@ if (location.hostname === '127.0.0.1' || location.hostname === 'localhost') {
 
 // ---------- Boot ----------
 audio.setMuted(!save.sound);
-// The Blender pictures load first (never longer than 2.5 s), so the first frame is already final.
-Promise.race([artReady, new Promise((done) => setTimeout(done, 2500))]).then(() => {
+// The Blender pictures load first (never longer than 4 s on a slow line), so the first frame is already final.
+Promise.race([Promise.all([artReady, heroReady]), new Promise((done) => setTimeout(done, 4000))]).then(() => {
   resize();
   requestAnimationFrame(frame);
+  document.getElementById('boot')?.remove();
 });
 if (og) {
   og.init().then(() => {

@@ -2,15 +2,28 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Race rival climbers up a mountain of floating isles before the storm catches you. A browser climbing game with a grappling line, gear and relics.">
+<meta name="theme-color" content="#3f93d8">
 <title>The Ascension of Doom</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%233f93d8'/%3E%3Cpath d='M12 46h40l-6 6H18z' fill='%236b4a34'/%3E%3Cpath d='M10 44h44v4H10z' fill='%234c9f42'/%3E%3Ccircle cx='40' cy='18' r='7' fill='none' stroke='%23ffd166' stroke-width='4'/%3E%3Cpath d='M24 42c0-10 6-18 13-21' stroke='%23f3d79a' stroke-width='2.5' fill='none'/%3E%3Ccircle cx='24' cy='36' r='6' fill='%23f2b824'/%3E%3C/svg%3E">
 <style>
-  html, body { margin: 0; height: 100%; overflow: hidden; background: #5fb8ea; }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; user-select: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #5fb8ea; overscroll-behavior: none; }
+  canvas { display: block; width: 100vw; height: 100vh; height: 100dvh; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; outline: none; }
+  #boot { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    background: linear-gradient(#3f93d8, #74bdec 55%, #fbe7c2); color: #fff; font: 800 22px system-ui, "Segoe UI", sans-serif;
+    text-shadow: 2px 3px 0 rgba(20,12,40,0.45); letter-spacing: 0.04em; pointer-events: none; }
+  #boot small { font-size: 15px; font-weight: 700; color: #fdf1cf; letter-spacing: 0; }
+  #boot i { width: 160px; height: 6px; border-radius: 3px; background: rgba(25,18,45,0.35); overflow: hidden; position: relative; }
+  #boot i::after { content: ''; position: absolute; inset: 0; width: 40%; background: #ffd166; border-radius: 3px; animation: slide 1.1s ease-in-out infinite alternate; }
+  @keyframes slide { to { transform: translateX(150%); } }
+  @media (prefers-reduced-motion: reduce) { #boot i::after { animation: none; width: 100%; } }
 </style>
 </head>
 <body>
-<canvas id="game" aria-label="The Ascension of Doom, a climbing race game"></canvas>
+<canvas id="game" tabindex="0" aria-label="The Ascension of Doom, a climbing race game"></canvas>
+<div id="boot" role="status">THE ASCENSION OF DOOM<i></i><small>Climbing up…</small></div>
+<noscript><p style="position:fixed;inset:0;margin:0;display:flex;align-items:center;justify-content:center;font:700 20px system-ui,sans-serif;color:#fff;background:#3f93d8">The Ascension of Doom needs JavaScript to run.</p></noscript>
 <script type="module" src="js/main.js"></script>
 </body>
 </html>

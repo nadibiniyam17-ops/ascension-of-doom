@@ -182,11 +182,6 @@ export function createEndless(seed = 1) {
   // Build the first stretch so there is already a climb on screen.
   for (let i = 0; i < 16; i++) step();
 
-  // Keep building until there is a good run of isles above y.
-  function extendTo(y, limit = 6) {
-    for (let n = 0; n < limit && platforms[prev].y > y - 1700; n++) step();
-  }
-
   // While playing: work on the next step for a moment each sim step, and hand it over when it is done.
   let building = null;
   function extendSome(w, budgetMs) {
