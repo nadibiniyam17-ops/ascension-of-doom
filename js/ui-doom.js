@@ -676,7 +676,8 @@ export function drawResults(env, race, sum) {
   const W = 620;
   const x0 = cx - W / 2;
   const y0 = Math.max(16, view.h * 0.5 - 330);
-  ctx.fillStyle = 'rgba(12,8,30,0.7)';
+  // A lighter veil after a win, so the fireworks show around the panel.
+  ctx.fillStyle = sum.place === 1 && !race.dnf ? 'rgba(12,8,30,0.38)' : 'rgba(12,8,30,0.7)';
   ctx.fillRect(0, 0, view.w, view.h);
   rect(ctx, x0, y0, W, 470, PANEL);
   const head = race.dnf ? 'RACE CALLED' : sum.place === 1 ? 'YOU WON!' : `${PLACE_NAMES[sum.place - 1]} PLACE`;
