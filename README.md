@@ -7,3 +7,10 @@ Play it in a browser. Keyboard: A/D run, Space jump, hold the mouse or E on a ri
 On a phone or tablet, turn it sideways and touch the screen: thumb buttons appear for running, jumping, the line, reeling and your relic, and touching a ring and holding swings from it.
 
 No build step: plain JavaScript modules and a few images. The rivals are not scripted: each one plays the same simulation as you in a world of its own and picks its line by trying the next jump before doing it.
+
+## Checks
+
+Two quick checks run the real simulation in Node (18 or newer), no browser or packages needed:
+
+- `node tools/checks/races.mjs` runs all eight circuit races to the end and makes sure the rivals finish.
+- `node tools/checks/courses.mjs` has a bot climb the solo course, the eight race courses and two long endless climbs.
