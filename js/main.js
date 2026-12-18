@@ -962,7 +962,9 @@ function frame(now) {
     if (fireworkT <= 0) {
       fireworkT = 0.35 + Math.random() * 0.5;
       const colors = ['#ffe27a', '#ff8fa3', '#8ff0ff', '#9dff9d', '#c9a2ff'];
-      const fx = view.camX + view.w * (0.15 + Math.random() * 0.7);
+      // Beside the results panel, or anywhere over the summit.
+      const side = Math.random() < 0.5 ? 0.04 + Math.random() * 0.2 : 0.76 + Math.random() * 0.2;
+      const fx = view.camX + view.w * (mode === 'results' ? side : 0.15 + Math.random() * 0.7);
       const fy = view.camY + view.h * (0.12 + Math.random() * 0.35);
       emit(fx, fy, 40, colors[Math.floor(Math.random() * colors.length)], 280 + Math.random() * 140, 120, 6.5);
       emit(fx, fy, 12, '#fffbe8', 100, 60, 4.5);
