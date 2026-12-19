@@ -57,7 +57,7 @@ save.endlessBest = Math.max(0, +save.endlessBest || 0);
   const r = save.run;
   const camps = normalLevel.platforms.filter((q) => q.camp !== undefined).length;
   if (!isObj(r) || !Number.isInteger(r.camp) || r.camp < 1 || r.camp >= camps || !(r.time >= 0)) save.run = null;
-  else { r.hard = false; if (!Array.isArray(r.record)) r.record = []; if (!Array.isArray(r.splits)) r.splits = []; }
+  else { r.hard = false; if (!Array.isArray(r.taken)) r.taken = []; if (!Array.isArray(r.record)) r.record = []; if (!Array.isArray(r.splits)) r.splits = []; }
 }
 save.circuit = sanitizeCircuit(save.circuit);
 // Credit completed vaults from saves made before the salvage campaign.
@@ -81,6 +81,21 @@ function practiceKeeper(ready=true,seed=0){
   boss=V.encounter(world,CIRCUIT[seed-1]);
   boss.practice=true;boss.ready=ready;
   setMode('vault');
+}
+function stepPractice(dir){
+  practiceKeeper(true,(boss.seed+dir+9)%9);
+  audio.sfx('ui');
+}
+function toggleVaultPause(){
+  if(boss.state!=='fight'||boss.ready)return;
+  boss.paused=!boss.paused;
+  keys.clear();T.touch.fingers.clear();mouse.down=false;
+  if(!save.lineTap){boss.cast=false;boss.aim=null}
+}
+function vaultLine(aim=null){
+  if(boss.ready||boss.paused||boss.state!=='fight')return;
+  boss.aim=aim;
+  if(save.lineTap)boss.cast=!boss.cast;
 }
 function action(){
   if(mode==='brief'){setMode(race?'grid':'play');return}
@@ -196,13 +211,15 @@ window.addEventListener('keydown', (e) => {
   if((mode==='play'||mode==='vault')&&/^Digit[123]$/.test(e.code)){switchRig(Number(e.code.at(-1))-1);return}
   if(mode==='brief'||mode==='vault'){
     if(mode==='vault'&&boss.practice&&boss.ready&&['ArrowLeft','ArrowRight'].includes(e.code)){
-      practiceKeeper(true,(boss.seed+(e.code==='ArrowLeft'?8:1))%9);return;
+      stepPractice(e.code==='ArrowLeft'?-1:1);return;
     }
+    if(mode==='vault'&&HOOK.includes(e.code))vaultLine();
+    if(mode==='vault'&&e.code==='KeyP'){toggleVaultPause();return}
     if(e.code==='Enter'||(mode==='brief'&&e.code==='Space'))action();
     else if(e.code==='Escape'){
       if(mode==='brief'){if(race)openCircuit();else setMode('title')}
       else if(boss.practice)setMode('title');
-      else boss.paused=!boss.paused;
+      else toggleVaultPause();
     }
     return;
   }
@@ -233,15 +250,18 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => keys.delete(e.code));
 // A pad that drops out mid-climb pauses the game rather than leaving the climber to fall.
-window.addEventListener('gamepaddisconnected', () => { if (mode === 'play') setMode('pause'); });
+function pauseForInterruption(){
+  if(mode==='play')setMode('pause');
+  if(mode==='vault'&&!boss.paused)toggleVaultPause();
+}
+window.addEventListener('gamepaddisconnected',pauseForInterruption);
 window.addEventListener('blur', () => {
   keys.clear();
   mouse.down = false;
-  if(mode==='vault'&&boss.state==='fight'&&!boss.ready)boss.paused=true;
-  if (mode === 'play') setMode('pause');
+  pauseForInterruption();
 });
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden && mode === 'play') setMode('pause');
+  if (document.hidden) pauseForInterruption();
   audio.suspend(document.hidden);
 });
 
@@ -259,7 +279,7 @@ canvas.addEventListener('pointermove', (e) => {
     pointer(e);
     if (finger === 'aim') mouse.used = true;
     else if (DIRS.includes(finger)) {
-      const btn = T.buttonAt(touchLayout, mouse.x, mouse.y);
+      const btn = T.buttonAt(mode==='vault'?T.combat(view):touchLayout, mouse.x, mouse.y);
       if (btn && DIRS.includes(btn.id)) T.touch.fingers.set(e.pointerId, btn.id);
     }
     return;
@@ -303,12 +323,27 @@ canvas.addEventListener('pointerdown', (e) => {
     return;
   }
   if(mode==='brief'||mode==='vault'){
+    if(mode==='brief'&&Math.abs(mouse.x-view.w/2+331)<=46&&Math.abs(mouse.y-view.h/2+227)<=20){
+      if(race)openCircuit();else setMode('title');return;
+    }
+    if(mode==='vault'&&boss.practice&&boss.ready&&Math.abs(mouse.y-(view.h*.76+31))<28){
+      const dx=mouse.x-view.w/2;
+      if(Math.abs(dx)>175&&Math.abs(dx)<246){stepPractice(Math.sign(dx));return}
+    }
+    if(mode==='vault'&&boss.practice&&boss.state!=='leaving'&&Math.abs(mouse.x-view.w/2)<120&&Math.abs(mouse.y-view.h+97)<16){
+      setMode('title');return;
+    }
     if(mode==='vault'&&boss.state==='fight'&&!boss.paused&&!boss.ready){
       if(e.pointerType==='touch'){
         const button=T.buttonAt(T.combat(view),mouse.x,mouse.y);
-        if(button){T.touch.fingers.set(e.pointerId,button.id);return}
+        if(button){
+          if(button.id==='pause'){toggleVaultPause();return}
+          if(button.id==='hook')vaultLine();
+          T.touch.fingers.set(e.pointerId,button.id);return;
+        }
         T.touch.fingers.set(e.pointerId,'aim');
       }
+      vaultLine({x:mouse.x-view.w/2,y:mouse.y-view.h*.76});
       mouse.down=true;
     }
     else action();
@@ -360,8 +395,15 @@ function pollPad() {
   if((mode==='play'||mode==='vault')&&b(4)&&!pad.cycle)switchRig(((world.rig||0)+1)%3);
   pad.cycle=b(4);
   if(mode==='brief'||mode==='vault'){
-    if(jump&&!pad.jump)action();
-    Object.assign(pad,{left,right,jump,hook,ability});return;
+    if(back&&!pad.back){
+      if(mode==='brief'){if(race)openCircuit();else setMode('title')}
+      else if(boss.practice)setMode('title');
+      else toggleVaultPause();
+    }else if(mode==='vault'&&start&&!pad.start)toggleVaultPause();
+    else if(mode==='vault'&&boss.ready&&boss.practice&&((left&&!pad.left)||(right&&!pad.right)))stepPractice(left?-1:1);
+    else if(jump&&!pad.jump){audio.unlock();action()}
+    if(mode==='vault'&&hook&&!pad.hook)vaultLine();
+    Object.assign(pad,{left,right,jump,hook,ability,start,back});return;
   }
   if (mode === 'play') {
     if (jump && !pad.jump) jumpEdge = true;
@@ -401,6 +443,7 @@ function readInput() {
   input.hookHeld = mouse.down || any(HOOK) || pad.hook || th('hook');
   input.jumpPressed = jumpEdge;
   input.hookPressed = hookEdge;
+  if (mode==='vault'&&save.lineTap)input.hookHeld=!!boss.cast;
   if (mode==='play'&&save.lineTap) {
     // Tap to toggle: one press throws the line and it stays on until the next press (or a leap off).
     const p = world.player;
@@ -427,7 +470,7 @@ function menuItems() {
       if (save.run) list.push({ id: 'continue', label: `Continue (camp ${save.run.camp}${save.run.hard ? ', hard' : ''})` });
       list.push({ id: 'new', label: save.run ? 'New climb' : 'Start climbing' });
       list.push({ id: 'hard', label: 'Hard climb (no camps)' });
-      list.push({ id: 'endless', label: save.endlessBest ? `Endless climb (best ${save.endlessBest} m)` : 'Endless climb' });
+      list.push({ id: 'endless', label: 'Endless climb' });
       list.push({ id: 'back', label: 'Back' });
       return list;
     }
@@ -444,7 +487,7 @@ function menuItems() {
   if (mode === 'pause') {
     return [
       { id: 'resume', label: 'Resume' },
-      ...(race?[]:[{ id: 'camp', label: world.endless || world.hard ? 'Restart climb' : 'Back to camp (R)' }]),
+      ...(race?[]:[{ id: 'camp', label: world.endless || world.hard ? 'Restart climb' : T.touch.on?'Back to camp':'Back to camp (R)' }]),
       { id: 'sound', label: sound },
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
@@ -601,6 +644,7 @@ function setMode(m) {
   selected = 0;
   if (m === 'title') race = null;
   if (!keep) { keys.clear(); T.touch.fingers.clear(); }
+  if(m!=='pause'&&m!=='play')lineLatched=false;
   // On a touch screen the last tap was on a menu button, not an aim: rings are picked by facing until a ring is touched.
   if (m === 'play' && T.touch.on) mouse.used = false;
   mouse.down = false;
@@ -888,7 +932,10 @@ function win() {
 }
 
 // ---------- Drawing UI (in view units) ----------
-const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
+function fmt(s) {
+  const tenths = Math.round(s * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, '0')}`;
+}
 const FONT = 'Georgia, serif';
 
 function text(str, x, y, size, color = '#fff', align = 'center', shadow = true) {
@@ -993,8 +1040,17 @@ function drawHud() {
 function drawOverlay() {
   const cx = view.w / 2;
   if (mode === 'title') {
+    const records=[save.best.normal&&'Solo '+fmt(save.best.normal/1000),
+      save.best.hard&&'Hard '+fmt(save.best.hard/1000),save.endlessBest&&'Endless '+save.endlessBest+' m'].filter(Boolean);
+    const champion=CIRCUIT.every(d=>save.circuit.results[d.id]?.won);
+    const details=page==='main'?(champion?'♛  Circuit champion   ·   ':'')+save.circuit.wins+' wins   ·   '+
+      (save.parts.toString(2).split('1').length-1)+' / 8 parts installed':
+      page==='solo'?records.join('   ·   ')||(save.height?'Highest climb   '+save.height+' m':'Lean toward a ledge to catch it'):
+      page==='reset'?'Records, parts and gear will be lost permanently.':'';
+    const count=menuItems().length;
+    const last=buttonRect(count-1,count);
     title(ctx,view.w,view.h,world.clock,page==='solo'?'SOLO CLIMBS':page==='settings'?'SETTINGS':page==='reset'?'ERASE ALL PROGRESS?':'',
-      save.embers+' EMBERS   ·   GEAR POWER '+G.power(save.gear,G.equippedRelic(save)),T.touch.on,save.lineTap);
+      save.embers+' EMBERS   ·   GEAR POWER '+G.power(save.gear,G.equippedRelic(save)),T.touch.on,save.lineTap,details,last.y+last.h+20);
     drawButtons();
   } else if (mode === 'circuit') {
     D.drawCircuit(uiEnv());
@@ -1019,8 +1075,9 @@ function drawOverlay() {
     text(newBest ? 'New best!' : `Best ${save.endlessBest || 0} m`, cx, view.h * 0.26 + 90, 19, '#fdf1cf');
     drawButtons();
   } else if (mode === 'win') {
-    ctx.fillStyle = '#fff6d9ba';
-    ctx.fillRect(0, 0, view.w, view.h);
+    ctx.fillStyle = 'rgba(18,34,57,.24)';
+    ctx.fillRect(0,0,view.w,view.h);
+    paper(ctx,cx-338,view.h*.26-57,676,166,14);
     text('SHIPMENT DELIVERED', cx, view.h * 0.26, 44, '#ffe27a');
     text(`Time ${fmt(world.time)}${world.hard ? '  (hard)' : ''}`, cx, view.h * 0.26 + 52, 28);
     text(newBest ? 'New best! Your ghost will run with you next time.' : `Best ${fmt(save.best[world.hard ? 'hard' : 'normal'] / 1000)}`, cx, view.h * 0.26 + 88, 18, '#fdf1cf');
@@ -1092,7 +1149,7 @@ function frame(now) {
   }else if(mode==='vault'&&!frozen&&!boss.paused&&!boss.ready){
     readInput();
     const steps=Math.max(1,Math.ceil(dt/STEP));
-    for(let i=0;i<steps;i++)V.advance(boss,dt/steps,+input.right-input.left,input.jumpHeld,input.hookHeld,world.rig,keys.has('KeyF')||pad.ability||T.held('fire'),mouse.down?{x:mouse.x-view.w/2,y:mouse.y-view.h*.76}:null);
+    for(let i=0;i<steps;i++)V.advance(boss,dt/steps,+input.right-input.left,input.jumpHeld,input.hookHeld,world.rig,keys.has('KeyF')||pad.ability||T.held('fire'),(save.lineTap||mouse.down)?boss.aim:null);
   }
   if (mode === 'play' && !frozen) {
     acc += dt;
@@ -1205,17 +1262,17 @@ function frame(now) {
   ctx.setTransform(view.k, 0, 0, view.k, 0, 0);
   if (race && (mode === 'play' || mode === 'pause')) D.drawFx(uiEnv(), race);
   if(mode==='garage'||mode==='circuit')valley(ctx,view.w,view.h,world.clock,0,0,mode==='garage'?1:0);
-  if(mode==='brief')V.briefing(ctx,view.w,view.h,world.clock,race);
+  if(mode==='brief')V.briefing(ctx,view.w,view.h,world.clock,race,T.touch.on,save.lineTap);
   else if(mode==='vault'){
     if(boss.state==='leaving')departure(ctx,view.w,view.h,boss);
-    else V.arena(ctx,view.w,view.h,boss,world.rig,T.touch.on);
+    else V.arena(ctx,view.w,view.h,boss,world.rig,T.touch.on,save.lineTap);
     if(T.touch.on&&boss.state==='fight'&&!boss.ready&&!boss.paused)T.draw(ctx,T.combat(view),FONT);
     if(boss.previous){
       ctx.save();ctx.globalAlpha=Math.max(0,(boss.entry-.35)/.65);
       ctx.drawImage(boss.previous,0,0,view.w,view.h);ctx.restore();
       if(boss.entry<.35)boss.previous=null;
     }
-    if(boss.paused)text('Paused   ·   Esc to resume',view.w/2,view.h/2,36);
+    if(boss.paused)text(T.touch.on?'Paused   ·   Tap to resume':'Paused   ·   Enter to resume',view.w/2,view.h/2,32);
   }
   else if (mode === 'play'){drawHud();V.counter(ctx,world,view.w);}
   else drawOverlay();

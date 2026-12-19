@@ -1,3 +1,4 @@
+import {CLIMB_KEYS} from './sim.js';
 const art=['haze','courier','earth','sandstone'].map(name=>{
   const im=new Image(); im.src='assets/'+name+'.webp';return im;
 });
@@ -77,10 +78,10 @@ export function paper(g,x,y,w,h,r=20,c='#fff9e6f5'){
   g.shadowColor='transparent';g.strokeStyle='#82602e80';g.lineWidth=1.3;g.stroke();
   g.restore();
 }
-export function title(g,w,h,t,sub,stats,touch,tap){
+export function title(g,w,h,t,sub,stats,touch,tap,details,bottom){
   valley(g,w,h,t,0,0,0,true);
-  const cx=w*.29,pw=Math.min(550,w*.52),size=Math.min(73,w*.055);
-  const top=h*.27-size*1.65,bottom=Math.min(h-58,h*.47+(sub==='SETTINGS'?361:285));
+  const cx=w*.29,pw=Math.min(550,w*.52),size=Math.min(69,w*.055);
+  const top=h*.27-size*1.65;
   paper(g,cx-pw/2,top,pw,bottom-top,20,'#fff9eae3');
   g.save();g.beginPath();g.roundRect(cx-pw/2+8,top+8,pw-16,bottom-top-16,14);g.strokeStyle='#ae8a42';g.stroke();
   g.translate(cx,h*.27);g.textAlign='center';
@@ -96,6 +97,7 @@ export function title(g,w,h,t,sub,stats,touch,tap){
     knot(g,dir*145,-size*1.1,1.05);
   }
   label(sub||stats,size*.79+(sub==='SETTINGS'?26:36),15,2,'#874624');
+  if(details)label(details,size*.79+60,15,.6,sub==='ERASE ALL PROGRESS?'?'#943124':'#355c58');
   g.restore();
   paper(g,w/2-343,h-49,686,37,18);
   g.save();g.textAlign='center';g.font='bold 15px Georgia';g.fillStyle='#245039';
@@ -127,21 +129,35 @@ export function pilgrim(g,f,p,t,stride,air,running,anchor,cx,feet,coat='#ffba32'
   const dt=Math.min(.1,Math.max(0,t-a.t));a.t=t;
   const blend=1-Math.exp(-23*dt);
   a.run+=((running?speed:0)-a.run)*blend;
-  // Ledge climb: dangle by one arm, then a knee comes up onto the lip, then stand. No airborne tuck meanwhile.
+  // Match hand contact and weight transfer to the movement simulation.
   const cl=p.climb;
+  const [hang,haul,knee]=CLIMB_KEYS;
+  const uClimb=cl?.u??0;
+  const strain=cl&&uClimb>hang&&uClimb<haul?
+    Math.sin(t*19)*.65*Math.sin(Math.PI*(uClimb-hang)/(haul-hang)):0;
+  const planted=cl&&anchor?1-sm((uClimb-knee)/.12):0;
   a.lift+=(((air&&!cl)?1:0)-a.lift)*blend;
   const hold=1-Math.exp(-30*dt);
-  a.hang+=((cl?1-sm((cl.u-.34)/.3):0)-a.hang)*hold;
-  a.pull+=((cl?sm((cl.u-.22)/.4)*(1-sm((cl.u-.8)/.2)):0)-a.pull)*hold;
-  a.reach+=((anchor?1:0)-a.reach)*(1-Math.exp(-38*dt));
+  a.hang+=((cl?1-sm((cl.u-hang)/(haul-hang)):0)-a.hang)*hold;
+  a.pull+=((cl?sm((cl.u-hang)/(knee-hang))*(1-sm((cl.u-knee)/(1-knee))):0)-a.pull)*hold;
+  a.reach+=((cl?planted:anchor?1:0)-a.reach)*(1-Math.exp(-38*dt));
   if(anchor)a.arm=Math.atan2(anchor.y-feet+26,(anchor.x-cx)*f);
   const swing=Math.sin(stride),fall=Math.tanh(p.vy/430);
-  const bob=a.run*2.1*Math.pow(swing,2)+.85*Math.sin(t*2.6)*(1-a.run);
-  const lean=4*a.run+3*speed*a.lift-3*a.hang;
+  const bob=strain+a.run*2.1*Math.pow(swing,2)+.85*Math.sin(t*2.6)*(1-a.run);
+  const lean=4*a.run+3*speed*a.lift-3*a.hang+8*a.pull;
   g.save();g.translate(cx,feet);g.scale(f,1);g.lineCap=g.lineJoin='round';
+  if(p.stun>0)g.rotate(.23*Math.sin(32*t)*Math.min(1,p.stun*9));
   const line=(x,y,m,n,u,v,c,l)=>{
     g.strokeStyle=c;g.lineWidth=l;g.beginPath();g.moveTo(x,y);g.lineTo(m,n);g.lineTo(u,v);g.stroke();
   };
+  // Keep both hands on the moving lip, bending the elbows during the haul.
+  const gripX=planted?(anchor.x-cx)*f:0, gripY=planted?anchor.y-feet:0;
+  if(planted){
+    const x=gripX+5,y=gripY-1;
+    const elbow=6+(x-6)*.5+6*a.pull;
+    line(4,-24-bob,elbow,(y-24)/2,x,y,'#201824',5);
+    line(4,-24-bob,elbow,(y-24)/2,x,y,'#8e522a',2.8);
+  }
   if(ribbon){
     g.save();g.translate(-5,-29-bob);g.rotate(.14*Math.sin(t*5)+.36*fall-.18);
     shape(g,'M2 -3 Q-10 -8 -20 -3 L-35 -6 Q-29 -2 -22 1 L-28 3 Q-17 5 -11 1 L2 3Z','#c51e39');
@@ -175,10 +191,12 @@ export function pilgrim(g,f,p,t,stride,air,running,anchor,cx,feet,coat='#ffba32'
   shape(g,'M-15 -20 Q8 -17 9 -10 Q2 -15 -8 -16Z','#fff1aa',0);
   shape(g,'M-10 -3 Q0 0 10 -3 L10 3 Q3 6 -10 3Z','#d51d35');
   line(-7,0,-1,1,7,-1,'#ff704e',1);g.restore();g.restore();
-  const u=(-6-10*a.run*swing)*(1-a.reach)+16*Math.cos(a.arm)*a.reach;
-  const v=(-16-bob-(8+fall*6)*a.lift)*(1-a.reach)+(-26+16*Math.sin(a.arm))*a.reach;
-  line(0,-25,u*.5-2,(v-25)/2,u,v,'#201824',5.6);
-  line(0,-25,u*.5-2,(v-25)/2,u,v,'#ab6531',3);
+  const freeX=(-6-10*a.run*swing)*(1-a.reach)+16*Math.cos(a.arm)*a.reach;
+  const freeY=(-16-bob-(8+fall*6)*a.lift)*(1-a.reach)+(-26+16*Math.sin(a.arm))*a.reach;
+  const u=freeX+(gripX-freeX)*planted, v=freeY+(gripY-freeY)*planted;
+  const sx=lean*.7,sy=-25-bob,ex=(sx+u)/2-2-7*a.pull,ey=(sy+v)/2+3*a.pull;
+  line(sx,sy,ex,ey,u,v,'#201824',5.6);
+  line(sx,sy,ex,ey,u,v,'#ab6531',3);
   g.save();g.translate(u,v);shape(g,'M-2 -2H2L3 1 1 3H-2Z','#513129');g.restore();
   g.save();g.translate(-9,-17);g.rotate(.2*Math.sin(t*5)+.32*fall);
   shape(g,'M-2 0H2L3 6H-3Z','#ffda65');g.fillStyle='#fffde0';g.fillRect(-1,1,2,4);g.restore();

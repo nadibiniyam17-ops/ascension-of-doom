@@ -82,10 +82,12 @@ export function counter(g,w,width){
     label(g,String((w.cargo||[]).filter(c=>c.kind===i&&c.taken).length),at+26,35,17);
   }
 }
-export function briefing(g,w,h,t,race){
+export function briefing(g,w,h,t,race,touch=false,tap=false){
   valley(g,w,h,t,0,0,0);skyLight(g,w,h,race?.def.seed);
   g.save();g.translate(w/2,h/2);
   paper(g,-397,-264,794,528,20);
+  paper(g,-377,-247,92,40,8,ink);
+  label(g,'‹  Back',-331,-220,17,'#fff5ce');
   label(g,'DISPATCH   /   '+(race?race.def.name.toUpperCase():'SOLO FLIGHT'),0,-216,16,'#995227');
   label(g,race?.def.chapter||'The last shipment',0,-157,43);
   const lines=[
@@ -93,7 +95,8 @@ export function briefing(g,w,h,t,race){
     race?.def.dispatch||'Above the storm, an old freight station still holds water filters and seed stock.',
     race?'No checkpoints. Finish top two and defeat '+routes[race.def.seed-1][0]+' for the '+race.def.cargo.toLowerCase()+'.':'The lift is failing. Get to the summit and free the shipment before the storm hits.',
     'Gather water, seed and copper on the way. Every three packs add 15 health.',
-    'Hold E to swing and F to fire. Swing fast and press Space when the core glows blue.'
+    touch?'Use LINE to swing, FIRE to shoot and STRIKE when the core glows blue.':
+      (tap?'Tap':'Hold')+' E to swing and hold F to fire. Press Space near the blue core.'
   ];
   lines.forEach((s,i)=>label(g,s,0,-105+i*31,17));
   for(let i=0;i<3;i++){
@@ -101,9 +104,10 @@ export function briefing(g,w,h,t,race){
     label(g,(i+1)+'   '+rigs[i],x,85,21,'#965021');
     label(g,traits[i],x,111,16);
   }
-  label(g,'Hold E or the mouse to cast. Reel with W / S. Jump to release.',0,158,17);
+  label(g,touch?(tap?'Tap LINE to grab or release.':'Hold LINE to swing.')+' Reel with ▲ / ▼ and jump to release.':
+    (tap?'Tap E or click again to release.':'Hold E or the mouse to cast.')+' Reel with W / S. Jump to release.',0,158,17);
   paper(g,-160,185,320,48,9,ink);
-  label(g,'Enter  /  Click to depart',0,216,19,'#fff4d1');g.restore();
+  label(g,touch?'Tap to depart':'Enter  /  Click to depart',0,216,19,'#fff4d1');g.restore();
 }
 const rings=[-1,1].flatMap(side=>[[105,-417],[285,-390],[416,-281],[322,-152],[163,-120]].map(([x,y])=>({x:x*side,y})));
 const clamp=(v,l,r)=>Math.min(r,Math.max(l,v));
@@ -335,7 +339,7 @@ function hazards(g,b,x,y){
     g.fillStyle='#edffff';g.beginPath();g.arc(q.x,q.y,6,0,tau);g.fill();
   }
 }
-export function arena(g,w,h,b,rig,touch=false){
+export function arena(g,w,h,b,rig,touch=false,tap=false){
   const cx=w/2,x=drift(b),y=altitude(b);
   valley(g,w,h,b.t,0,0,2);
   skyLight(g,w,h,b.seed);
@@ -373,19 +377,24 @@ export function arena(g,w,h,b,rig,touch=false){
   health(g,cx+150,18,300,b.seed?routes[b.seed-1][0].toUpperCase():'VAULT KEEPER',b.hp,b.total,'#ff8461');
   const danger=b.cycle>.68;
   const cue=danger?warnings[b.kind]:
-    !b.hp?'Shipment secured':!b.anchor?'Hold E to swing':b.exposed?'Space  ·  Core strike':b.rest?'Strike in '+b.rest.toFixed(1)+'s':b.cooldown?'Swing fast to strike':'Hold F to fire';
+    !b.hp?'Shipment secured':!b.anchor?(tap?'Tap ':'Hold ')+(touch?'LINE':'E')+' to swing':b.exposed?(touch?'STRIKE now':'Space  ·  Core strike'):b.rest?'Strike in '+b.rest.toFixed(1)+'s':b.cooldown?'Swing fast to strike':touch?'Hold FIRE':'Hold F to fire';
   paper(g,cx-145,27,265,43,10,danger?'#9f301f':ink);
   label(g,b.def&&b.ready?b.def.cargo:cue,cx-12,55,18,b.exposed?'#80ffff':'#fff2cd');
   if(!touch||b.ready){
   paper(g,cx-371,h-76,742,53,10);
-  label(g,'E or click + hold a ring   ·   A / D swing   ·   F fire   ·   Space when the core turns blue',cx,h-43,16);
+  label(g,touch?'LINE to swing   ·   FIRE to shoot   ·   STRIKE when the core turns blue':
+    (tap?'Tap E or click to toggle':'Hold E or hold a ring')+'   ·   A / D swing   ·   F fire   ·   Space when the core turns blue',cx,h-43,16);
   }
   if(b.practice){
     paper(g,cx-119,h-110,238,26,9);
-    label(g,'PRACTICE    ·    Esc to leave',cx,h-92,15);
+    label(g,touch?'PRACTICE    ·    Tap to exit':'PRACTICE    ·    Esc to leave',cx,h-92,15);
     if(b.ready){
-      paper(g,cx-207,h*.76+9,414,44,10,ink);
-      label(g,'← / →   Choose boss     ·     Enter to fight',cx,h*.76+38,19,'#fff5ce');
+      paper(g,cx-171,h*.76+9,342,44,10,ink);
+      label(g,touch?'Tap to fight': '← / →   Boss     ·     Enter to fight',cx,h*.76+38,18,'#fff5ce');
+      for(const dir of [-1,1]){
+        paper(g,cx+dir*209-29,h*.76+9,58,44,10,ink);
+        label(g,dir<0?'◀':'▶',cx+dir*209,h*.76+38,19,'#ffdc80');
+      }
     }
   }
   if(b.state!=='fight'&&b.state!=='fall'){
@@ -393,6 +402,6 @@ export function arena(g,w,h,b,rig,touch=false){
     const retry=b.state==='retry',open=b.state==='open';
     label(g,retry?'Courier down':b.practice?'Practice complete':open?(b.def?b.def.cargo+' installed':'Shipment dispatched'):(b.def?b.def.cargo+' recovered':'The Keeper releases the shipment'),cx,h*.35-14,30);
     label(g,retry?(b.seed&&!b.practice?'The storm has covered the route. Start again at the launch deck.':'Try the vault again.'):b.practice?'Reach the summit in a climb to collect the real shipment.':open?(b.def?.ending||'The pumps start. Water reaches every district and the seed beds.'):(b.def?.cargo||'Filters and seeds')+' ready for the lift. Delivery reward +'+(20+b.count*2)+' embers.',cx,h*.35+25,17);
-    label(g,'Enter or click to '+(retry?(b.seed&&!b.practice?'restart the race':'retry'):b.practice?(b.seed===8?'preview the flight':'return to title'):open?(b.seed===8?'leave the isles':'continue'):(b.def?'install the part':'open the supply crates')),cx,h*.35+65,18,'#965021');
+    label(g,(touch?'Tap to ':'Enter or click to ')+(retry?(b.seed&&!b.practice?'restart the race':'retry'):b.practice?(b.seed===8?'preview the flight':'return to title'):open?(b.seed===8?'leave the isles':'continue'):(b.def?'install the part':'open the supply crates')),cx,h*.35+65,18,'#965021');
   }
 }

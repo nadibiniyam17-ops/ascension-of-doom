@@ -4,7 +4,7 @@ import {freight,crate} from './vault.js';
 import {valley,pilgrim} from './ink.js';
 // Canvas 2D drawing. Anything with gradients or many paths is drawn once into an
 // offscreen sprite; a frame is mostly drawImage and a handful of shapes.
-import { CFG, CLIMB_KEYS, windStrength, WORLD_W } from './sim.js';
+import { CFG, windStrength, WORLD_W } from './sim.js';
 import {
   ISLE_PAD_X, ISLE_PAD_TOP, ISLE_PAD_BOTTOM,
   isleSprite,
@@ -123,7 +123,7 @@ let wasAir = false;
 let climbEnd = false;
 let stride = 0;
 
-function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip=null) {
+function drawHero(g, x, y, p, t, dt, anchor, lip=null) {
   const cx = x + CFG.w / 2;
   const feet = y + CFG.h;
   const f = p.face;
@@ -133,7 +133,7 @@ function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip=null) {
     emit(cx,feet,9,'#ffeea8',90,200,2,55);
   } else if (!wasAir && air && p.vy < -150) squash = -0.8;   // a jump stretches the body as it leaves the ground
   wasAir = air && !p.climb; climbEnd=false;
-  squash *= Math.exp(-16*dt);
+  squash = p.climb?0:squash*Math.exp(-16*dt);
   const running = !air && Math.abs(p.vx) > 30;
   if (running) stride += dt * Math.abs(p.vx) * 0.058;
 
@@ -547,8 +547,6 @@ function drawRival(g, r, alpha, t, dt) {
   // A name over the head, and stars when they are stunned.
   g.font = '700 13px system-ui, sans-serif';
   g.textAlign = 'center';
-  g.fillStyle = 'rgba(20,12,40,0.7)';
-  g.fillText(r.persona.name, cx + 1, y - 9);
   g.fillStyle = color;
   g.strokeStyle='#18332c';g.lineWidth=3;g.strokeText(r.persona.name,cx,y-13);g.fillText(r.persona.name,cx,y-13);
   if (p.stun > 0) {
@@ -563,11 +561,11 @@ function drawRival(g, r, alpha, t, dt) {
 // Your best run, as a pale see-through climber in the pose its speed suggests.
 let ghostFace = 1;
 let ghostStride = 0;
-function drawGhost(g, gh, t) {
+function drawGhost(g, gh, t,dt) {
   const cx = gh.x + CFG.w / 2;
   const feet = gh.y + CFG.h;
   if (Math.abs(gh.vx) > 20) ghostFace = gh.vx > 0 ? 1 : -1;
-  ghostStride+=Math.abs(gh.vx)*.001;
+  ghostStride+=Math.abs(gh.vx)*dt*.058;
   g.save();g.globalAlpha=.36;
   pilgrim(g,ghostFace,gh,t,ghostStride,Math.abs(gh.vy)>80,Math.abs(gh.vx)>40,null,cx,feet,'#bfe9ff',true);
   g.restore();
@@ -803,7 +801,7 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
   }
   for (const r of world.rocks) if (r.on) g.drawImage(rock.c, r.x - 20, r.y - 20, 40, 40);
 
-  if (ghost) drawGhost(g, ghost, t);
+  if (ghost) drawGhost(g, ghost, t,dt);
 
   if (race) drawRacers(g, race, alpha, t, dt, top, bot);
 
@@ -832,7 +830,10 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
   const pose = !anchor && retract ? retractPose(retract, hx, hy, dt) : null;
   if (!anchor && retract && !pose) retract = null;
   const armAt = pose && pose.u < 0.84 ? { x: pose.tx, y: pose.ty } : null;
-  if (p.safe <= 0 || p.stun <= 0 || Math.floor(t * 20) % 2) drawHero(g, px, py, p, t, dt, anchor || armAt, !anchor, lip);
+  g.save();
+  if(p.stun>0)g.globalAlpha=.82+.18*Math.cos(t*28);
+  drawHero(g,px,py,p,t,dt,anchor||armAt,lip);
+  g.restore();
   if (anchor) {
     const d = Math.hypot(hx - anchor.x, hy - anchor.y);
     // Throw: the hook flies out fast, the line rippling behind it; on arrival it clinks home and the rope twangs taut.
