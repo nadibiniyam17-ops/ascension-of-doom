@@ -175,7 +175,7 @@ export function buildLevel(seed = LEVEL_SEED) {
 // Nudge any ring that sits too close to an isle to the nearest spot that is
 // RING_CLEAR away from all of them, while keeping the first ring of a step
 // within comfortable reach of the isle it is grabbed from.
-function spreadRings(platforms, anchors, route) {
+export function spreadRings(platforms, anchors, route) {
   const start = new Map();
   for (const r of route) if (r.rings.length) start.set(r.rings[0], r.from);
   anchors.forEach((a, i) => {

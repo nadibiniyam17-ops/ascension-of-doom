@@ -1,6 +1,7 @@
+import {circuitLevel} from './routes.js';
 // The Doom Circuit: eight races up the mountain against rival climbers, a purse for the placings and
 // embers lying along the way. No page code here: main.js draws it, the tests run it in Node.
-import { buildLevel, seeded } from './level.js';
+import { seeded } from './level.js';
 import { createWorld, shock, STEP, CFG } from './sim.js';
 import { Racer } from './racer.js';
 import * as G from './gear.js';
@@ -9,56 +10,88 @@ import * as G from './gear.js';
 // (more is slower), gear is their levels in slot order, paths are 'a' or 'b' for each piece.
 export const CIRCUIT = [
   { id: 'dust', name: 'Dustwalker Dash', seed: 1, storm: 0.9, prize: 100, power: 0,
-    blurb: 'A friendly scramble up the Morning Reef. Nobody here has any real kit.',
+    chapter: "The last ferry",
+    cargo: "Airframe",
+    blurb: "The wells have run dry. Our only way off the isles is a broken rescue helicopter.",
+    dispatch: "Copper Atlas has the frame. Win it back before the storm eats the docks.",
+    ending: "The frame is straight. We can start rebuilding the cabin.",
     rivals: [
       { name: 'Pip', color: '#e07a5f', skill: 0.45, think: 3.25, gear: [0, 0, 0, 0, 0, 0] },
       { name: 'Moss', color: '#81b29a', skill: 0.50, think: 2.70, gear: [1, 0, 0, 0, 0, 0] },
       { name: 'Wren', color: '#6aa7e8', skill: 0.55, think: 2.25, gear: [1, 1, 0, 0, 0, 0] },
     ] },
   { id: 'fern', name: 'Fernbreak Run', seed: 2, storm: 0.95, prize: 130, power: 20,
-    blurb: 'Same mountain, sharper rivals. Kestrel has found a better hook.',
+    chapter: "Roots in the sky",
+    cargo: "Landing skids",
+    blurb: "The old landing gear snapped when the lower dock fell.",
+    dispatch: "Briarhart has woven the skids into the roots of a hanging grove.",
+    ending: "The helicopter stands on its own again.",
     rivals: [
       { name: 'Moss', color: '#81b29a', skill: 0.55, think: 2.53, gear: [1, 1, 1, 0, 0, 0] },
       { name: 'Kestrel', color: '#f2cc8f', skill: 0.60, think: 2.10, gear: [2, 1, 1, 0, 0, 0] },
       { name: 'Brindle', color: '#b08968', skill: 0.65, think: 1.75, gear: [2, 2, 1, 1, 0, 0] },
     ] },
   { id: 'gaunt', name: "Kestrel's Gauntlet", seed: 3, storm: 1.0, prize: 170, power: 45,
-    blurb: 'The gardens are slippery and the rivals are not.',
+    chapter: "Feathers of steel",
+    cargo: "Main rotor",
+    blurb: "Windlance wears the missing rotor blades like feathers.",
+    dispatch: "Cross the moving rings. The blades must make it home in one piece.",
+    ending: "The blades turn in the breeze above the empty engine bay.",
     rivals: [
       { name: 'Brindle', color: '#b08968', skill: 0.65, think: 1.98, gear: [2, 2, 2, 1, 1, 0], paths: 'abaaaa' },
       { name: 'Kestrel', color: '#f2cc8f', skill: 0.70, think: 1.64, gear: [3, 2, 2, 1, 1, 0], paths: 'aaaaaa' },
       { name: 'Sable', color: '#4a4e69', skill: 0.75, think: 1.37, gear: [3, 3, 2, 2, 1, 1], paths: 'abaabb' },
     ] },
   { id: 'ember', name: 'Ember Ladder', seed: 4, storm: 1.05, prize: 220, power: 75,
-    blurb: 'Rivals carry relics now. Keep an eye on the sky.',
+    chapter: "The furnace",
+    cargo: "Turbine engine",
+    blurb: "Glassfire keeps a turbine spinning in a furnace above the clouds.",
+    dispatch: "Race up the crumbling shelves and recover the engine.",
+    ending: "The turbine is back in its cradle. Now it needs a transmission.",
     rivals: [
       { name: 'Sable', color: '#4a4e69', skill: 0.72, think: 1.62, gear: [3, 3, 3, 2, 2, 1], paths: 'abaabb' },
       { name: 'Vex', color: '#c9184a', skill: 0.77, think: 1.35, gear: [3, 3, 3, 3, 2, 2], paths: 'bbaaab', relic: { id: 'bolt', lv: 1 } },
       { name: 'Odalys', color: '#9d4edd', skill: 0.82, think: 1.12, gear: [4, 3, 3, 3, 2, 2], paths: 'aababa' },
     ] },
   { id: 'thorn', name: 'The Thornroad', seed: 5, storm: 1.1, prize: 280, power: 110,
-    blurb: 'Fast and hungry. The storm is quicker too.',
+    chapter: "The silken drive",
+    cargo: "Gearbox",
+    blurb: "A gearbox hangs in the web above the Thornroad.",
+    dispatch: "Cut through Silkthorn’s guard before the web closes around the gears.",
+    ending: "The engine and rotor finally turn together.",
     rivals: [
       { name: 'Vex', color: '#c9184a', skill: 0.78, think: 1.31, gear: [4, 3, 3, 3, 3, 2], paths: 'bbaaab', relic: { id: 'bolt', lv: 1 } },
       { name: 'Odalys', color: '#9d4edd', skill: 0.83, think: 1.08, gear: [4, 4, 3, 3, 3, 3], paths: 'aababa' },
       { name: 'Torque', color: '#f77f00', skill: 0.88, think: 0.90, gear: [4, 4, 4, 3, 3, 3], paths: 'abbabb' },
     ] },
   { id: 'cup', name: 'Stormwalker Cup', seed: 6, storm: 1.15, prize: 350, power: 150,
-    blurb: 'The best of the circuit, all on the same rope.',
+    chapter: "Crosswinds",
+    cargo: "Tail rotor",
+    blurb: "Without a tail rotor the cabin will spin as soon as we lift off.",
+    dispatch: "Maelstrom swept the tail assembly into the highest crosswinds.",
+    ending: "The tail is steady. A test run shakes dust from the windows.",
     rivals: [
       { name: 'Torque', color: '#f77f00', skill: 0.83, think: 1.08, gear: [4, 4, 4, 4, 3, 3], paths: 'abbabb', relic: { id: 'bolt', lv: 1 } },
       { name: 'Nyx', color: '#48cae4', skill: 0.88, think: 0.89, gear: [5, 4, 4, 4, 4, 3], paths: 'aabbab' },
       { name: 'Ashgrave', color: '#adb5bd', skill: 0.93, think: 0.74, gear: [5, 5, 4, 4, 4, 4], paths: 'bbabab', relic: { id: 'bolt', lv: 2 } },
     ] },
   { id: 'crown', name: 'Crown Sprint', seed: 7, storm: 1.2, prize: 440, power: 200,
-    blurb: 'Almost no one finishes this without a second wind.',
+    chapter: "A light to follow",
+    cargo: "Navigation unit",
+    blurb: "Solenne guards a compass that remembers the route beyond the isles.",
+    dispatch: "Climb the moving terraces and bring back the navigation unit.",
+    ending: "A mainland beacon answers. One empty socket remains.",
     rivals: [
       { name: 'Nyx', color: '#48cae4', skill: 0.87, think: 0.90, gear: [5, 5, 4, 4, 4, 4], paths: 'aabbab', relic: { id: 'bolt', lv: 2 } },
       { name: 'Ashgrave', color: '#adb5bd', skill: 0.92, think: 0.75, gear: [5, 5, 5, 5, 4, 4], paths: 'bbabab', relic: { id: 'bolt', lv: 2 } },
       { name: 'Torque', color: '#f77f00', skill: 0.97, think: 0.62, gear: [5, 5, 5, 5, 5, 4], paths: 'abbabb' },
     ] },
   { id: 'doom', name: 'The Ascension of Doom', seed: 8, storm: 1.3, prize: 600, power: 260,
-    blurb: 'The Warden has never lost a race up this mountain.',
+    chapter: "The last departure",
+    cargo: "Power cell",
+    blurb: "The helicopter is ready. The Ash Regent holds the last working power cell.",
+    dispatch: "Beat the storm to the summit. This is our last chance to leave the isles.",
+    ending: "The cell clicks into place. All eight systems are online.",
     rivals: [
       { name: 'Ashgrave', color: '#adb5bd', skill: 0.90, think: 0.74, gear: [5, 5, 5, 5, 5, 4], paths: 'bbabab', relic: { id: 'bolt', lv: 2 } },
       { name: 'Nyx', color: '#48cae4', skill: 0.95, think: 0.62, gear: [5, 5, 5, 5, 5, 5], paths: 'aabbab', relic: { id: 'bolt', lv: 3 } },
@@ -139,7 +172,7 @@ export class Race {
   // save: the player's save (gear, relic). pace: a PACES multiplier on rivals' dithering.
   constructor(def, save, paceMul = 1, salt = 0) {
     this.def = def;
-    this.level = buildLevel(def.seed);
+    this.level = circuitLevel(def.seed);
     this.rng = seeded(def.seed * 31337 + 7);
     const gear = save.gear;
     this.relic = G.equippedRelic(save);
@@ -147,11 +180,18 @@ export class Race {
     this.world = createWorld(this.level, false, this.mods);
     this.world.stormAlways = true;
     this.world.storm.active = true;
-    this.world.storm.grace = 20;
+    this.world.raceRate = [0,81,85,97,102,93,99,104,109][def.seed];
+    this.world.storm.grace = 1.5+this.world.cfg.campGrace;
     this.racers = def.rivals.map((r, i) => {
       const gearR = rivalGear(r);
       const mods = G.mods(gearR, null, { stormMul: def.storm });
-      const rac = new Racer(this.level, { name: r.name, color: r.color, skill: r.skill, think: r.think * paceMul, relic: r.relic || null }, mods, seeded(def.seed * 977 + i * 131 + 5 + salt * 7919), { grace: 20 });
+      const rac = new Racer(this.level, { name: r.name, color: r.color, skill: r.skill, think: r.think * paceMul, relic: r.relic || null }, mods, seeded(def.seed * 977 + i * 131 + 5 + salt * 7919), { grace: 1.5 });
+      // Rival planners and live movement use the same upgraded reel.
+      rac.world.cfg.reel*=1.16+.15*r.skill;
+      rac.world.cfg.accelGround*=1.15;
+      rac.world.saves=0; // Rivals cannot move the shared storm independently.
+      rac.world.raceRate=this.world.raceRate;
+      rac.world.cfg.stormMul=this.world.cfg.stormMul;
       rac.id = i;
       rac.p.x += [-170, -85, 90, 170][i % 4];
       rac.p.px = rac.p.x;
@@ -203,7 +243,12 @@ export class Race {
     const me = w.player;
 
     for (const r of this.racers) {
+      if(r.out||r.finished)continue;
+      // The player simulation already advanced this frame. Copy the surface
+      // exactly, including storm brakes, without advancing it twice.
+      Object.assign(r.world.storm,w.storm,{grace:STEP});
       r.tick();
+      if(r.out){this.say(r.persona.name+' lost to the storm','#ff9977');continue}
       if (r.finished && !this.finishers.some((f) => f.who === r.id)) {
         this.finishers.push({ who: r.id, t: r.finishT });
         if (this.firstT === null) this.firstT = this.clock;
@@ -212,6 +257,7 @@ export class Race {
       }
       if (r.persona.relic && !r.finished) this.rivalBolt(r);
     }
+    if(events.includes('eliminated')){this.lost=true;this.call();return}
     for (const ev of events) if (ev === 'bolt') this.playerBolt();
 
     // Embers.
@@ -240,6 +286,7 @@ export class Race {
         continue;
       }
       for (const r of this.racers) {
+        if(r.out)continue;
         const rp = r.p;
         const ddx = e.x - (rp.x + CFG.w / 2);
         const ddy = e.y - (rp.y + CFG.h / 2);
@@ -285,7 +332,7 @@ export class Race {
     let best = null;
     let bestD = Infinity;
     for (const r of this.racers) {
-      if (r.finished) continue;
+      if (r.out||r.finished) continue;
       const ahead = me.y - r.p.y;     // positive when the rival is higher
       const d = Math.abs(ahead) + (ahead > -80 ? 0 : 400);
       if (Math.abs(ahead) < 1100 && d < bestD) { bestD = d; best = r; }
@@ -312,12 +359,13 @@ export class Race {
 
   standings() {
     const w = this.world;
-    const me = { who: -1, name: 'You', color: '#ffd166', height: this.heightOf(w), finished: this.playerT > 0, t: this.playerT };
+    const me = { who: -1, out:this.lost, name: 'You', color: '#ffd166', height: this.heightOf(w), finished: this.playerT > 0, t: this.playerT };
     const rows = [me];
     for (const r of this.racers) {
-      rows.push({ who: r.id, name: r.persona.name, color: r.persona.color, height: r.finished ? 9999 : r.height(), finished: r.finished, t: r.finishT, falls: r.falls });
+      rows.push({ who: r.id, out:r.out, name: r.persona.name, color: r.persona.color, height: r.finished ? 9999 : r.height(), finished: r.finished, t: r.finishT, falls: r.falls });
     }
     rows.sort((a, b) => {
+      if (!!a.out!==!!b.out)return a.out?1:-1;
       if (a.finished && b.finished) return a.t - b.t;
       if (a.finished) return -1;
       if (b.finished) return 1;
@@ -353,7 +401,7 @@ export class Race {
     if (this.phase !== 'run') return;
     for (const r of this.racers) {
       if (performance.now() > deadline) break;
-      r.work(deadline);
+      if(!r.out&&!r.finished)r.work(deadline);
     }
   }
 }

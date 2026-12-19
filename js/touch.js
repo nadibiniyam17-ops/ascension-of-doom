@@ -65,3 +65,9 @@ export function draw(ctx, list, font) {
   }
   ctx.restore();
 }
+
+export function combat(view){
+  const y=view.h-75;
+  return [['left',65,'◀'],['right',177,'▶'],['jump',view.w-65,'STRIKE'],['fire',view.w-177,'FIRE'],['hook',view.w-289,'LINE']]
+    .map(([id,cx,label])=>({id,cx,cy:y,r:48,label}));
+}

@@ -1,3 +1,4 @@
+import {paper} from './ink.js';
 // Screens and HUD for the race and the gear system: the circuit list, the gear workshop, the race
 // HUD, the countdown and the results. Drawing only; main.js owns the state and the rules.
 import * as G from './gear.js';
@@ -14,9 +15,9 @@ export const ui = {
   from: 'title',   // where the workshop was opened from
 };
 
-const GOLD = '#ffd166';
-const PANEL = 'rgba(25,18,45,0.88)';
-const SOFT = 'rgba(255,255,255,0.08)';
+const GOLD = '#f5bf56';
+const PANEL = '#fffcf0f7';
+const SOFT = '#e4ebcf';
 
 export function flash(text) {
   ui.msg = text;
@@ -42,11 +43,8 @@ function backButton(env, x, y) {
   region(x, y, 96, 34, 'back', 0);
 }
 
-function rect(ctx, x, y, w, h, fill, r = 6) {
-  ctx.fillStyle = fill;
-  ctx.beginPath();
-  ctx.roundRect ? ctx.roundRect(x, y, w, h, r) : ctx.rect(x, y, w, h);
-  ctx.fill();
+function rect(ctx,x,y,w,h,fill,r=12) {
+  paper(ctx,x,y,w,h,r,fill);
 }
 
 function wrap(ctx, font, str, maxW) {
@@ -72,7 +70,7 @@ function fit(ctx, font, str, maxW) {
 
 function pips(ctx, x, y, n, max, color = GOLD, size = 10, gap = 4) {
   for (let i = 0; i < max; i++) {
-    ctx.fillStyle = i < n ? color : 'rgba(255,255,255,0.18)';
+    ctx.fillStyle = i < n ? color : '#d3dac0';
     ctx.fillRect(x + i * (size + gap), y, size, size);
   }
 }
@@ -109,12 +107,13 @@ export function frame(dt) {
 export function drawCircuit(env) {
   const { ctx, view, text, save, font } = env;
   ui.regions.length = 0;
-  ctx.fillStyle = 'rgba(12,8,30,0.78)';
+  ctx.fillStyle = '#fff4c742';
   ctx.fillRect(0, 0, view.w, view.h);
   const W = 900;
   const H = 610;
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
+  paper(ctx,x0-20,y0-14,W+40,H+32,28,'#f7f2dff2');
   text('THE DOOM CIRCUIT', view.w / 2, y0 + 34, 38, GOLD);
   backButton(env, x0, y0 + 10);
   // Every race won: the circuit says so.
@@ -135,12 +134,12 @@ export function drawCircuit(env) {
     const on = i === ui.sel;
     rect(ctx, lx, y, 372, rowH - 6, on ? GOLD : PANEL);
     const res = save.circuit.results[def.id];
-    text(`${i + 1}`, lx + 22, y + 34, 24, on ? '#2b2140' : locked ? '#6e6a85' : '#fff', 'center', false);
-    text(def.name, lx + 44, y + 27, 18, on ? '#2b2140' : locked ? '#6e6a85' : '#fff', 'left', false);
+    text(`${i + 1}`, lx + 22, y + 34, 24, on ? '#234837' : locked ? '#546853' : '#fff', 'center', false);
+    text(def.name, lx + 44, y + 27, 18, on ? '#234837' : locked ? '#546853' : '#fff', 'left', false);
     const who = def.rivals.map((r) => r.name).join(', ');
     ctx.font = `700 12px ${font}`;
-    text(locked ? 'Locked: finish top two in the race before' : who, lx + 44, y + 44, 12, on ? '#4a3b66' : '#a9a4c4', 'left', false);
-    if (res) text(PLACE_NAMES[res.place - 1], lx + 356, y + 32, 20, res.place === 1 ? (on ? '#7a4a00' : GOLD) : (on ? '#2b2140' : '#cdd3ff'), 'right', false);
+    text(locked ? 'Locked: finish top two in the race before' : who, lx + 44, y + 44, 12, on ? '#63452d' : '#586950', 'left', false);
+    if (res) text(PLACE_NAMES[res.place - 1], lx + 356, y + 32, 20, res.place === 1 ? (on ? '#7a4a00' : GOLD) : (on ? '#234837' : '#cdd3ff'), 'right', false);
     region(lx, y, 372, rowH - 6, 'race', i);
   });
 
@@ -153,7 +152,7 @@ export function drawCircuit(env) {
   let y = ly + 58;
   for (const line of wrap(ctx, `600 15px ${font}`, def.blurb, dw - 40)) { text(line, dx + 20, y, 15, '#cdd3ff', 'left', false); y += 20; }
   y += 8;
-  text('RIVALS', dx + 20, y, 13, '#8f8ab0', 'left', false);
+  text((save.parts&(1<<ui.sel)?'Installed   ·   ':'Recover   ·   ')+def.cargo+'     /     '+(save.parts.toString(2).split('1').length-1)+' of 8',dx+20,y,15,GOLD,'left',false);
   y += 8;
   for (const r of def.rivals) {
     y += 26;
@@ -166,7 +165,7 @@ export function drawCircuit(env) {
     text(`power ${pw}${r.relic ? '  ⚡ spike' : ''}${r.boss ? '  BOSS' : ''}`, dx + dw - 20, y, 14, '#cdd3ff', 'right', false);
   }
   y += 22;
-  text('PURSE', dx + 20, y, 13, '#8f8ab0', 'left', false);
+  text('PURSE', dx + 20, y, 13, '#566e51', 'left', false);
   y += 24;
   const cs = save.circuit;
   PLACE_NAMES.forEach((n, i) => {
@@ -183,7 +182,7 @@ export function drawCircuit(env) {
   const need = def.power;
   const ok = power >= need - 15;
   text(`Recommended power ${need}`, dx + 20, y, 15, '#cdd3ff', 'left', false);
-  text(`yours ${power}`, dx + dw - 20, y, 15, ok ? '#9dff9d' : '#ffb4a2', 'right', false);
+  text(`yours ${power}`, dx + dw - 20, y, 15, ok ? '#9dff9d' : '#a8402b', 'right', false);
   y += 26;
   const pace = PACES.find((p) => p.id === save.pace) || PACES[1];
   text(`Rival pace  ◀ ${pace.name} ▶`, dx + 20, y, 15, '#fff', 'left', false);
@@ -192,10 +191,10 @@ export function drawCircuit(env) {
   // Buttons.
   const locked = ui.sel >= unlocked;
   const by = ly + rowH * CIRCUIT.length - 6 - 52;
-  rect(ctx, dx + 20, by, 200, 40, locked ? '#4a4660' : GOLD);
-  text(locked ? 'Locked' : 'Race!', dx + 120, by + 27, 19, locked ? '#8f8ab0' : '#2b2140', 'center', false);
+  rect(ctx, dx + 20, by, 200, 40, locked ? '#d6d6bd' : GOLD);
+  text(locked ? 'Locked' : 'Race!', dx + 120, by + 27, 19, locked ? '#566e51' : '#234837', 'center', false);
   region(dx + 20, by, 200, 40, 'go', ui.sel);
-  rect(ctx, dx + 236, by, dw - 256, 40, '#3a3560');
+  rect(ctx, dx + 236, by, dw - 256, 40, '#cee3c0');
   text('Gear workshop (G)', dx + 236 + (dw - 256) / 2, by + 27, 17, '#fff', 'center', false);
   // A gold dot when there is something you can afford in the workshop.
   const cheapest = Math.min(...G.SLOTS.map((sl) => { const up = G.nextUpgrade(save.gear, sl.id); return up.maxed ? Infinity : up.cost; }));
@@ -253,12 +252,13 @@ function effectRows(slot, lv, spec) {
 export function drawGarage(env) {
   const { ctx, view, text, save, font } = env;
   ui.regions.length = 0;
-  ctx.fillStyle = 'rgba(12,8,30,0.8)';
+  ctx.fillStyle = '#fff4c742';
   ctx.fillRect(0, 0, view.w, view.h);
   const W = 900;
   const H = 610;
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
+  paper(ctx,x0-20,y0-14,W+40,H+32,28,'#f7f2dff2');
   text('GEAR WORKSHOP', view.w / 2, y0 + 34, 38, GOLD);
   backButton(env, x0, y0 + 10);
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
@@ -275,21 +275,21 @@ export function drawGarage(env) {
     rect(ctx, lx, y, 330, rowH - 6, on ? GOLD : PANEL);
     if (row.slot) {
       const e = save.gear[row.slot.id];
-      rect(ctx, lx + 8, y + 8, 44, 44, on ? '#2b2140' : '#3a3560');
+      rect(ctx, lx + 8, y + 8, 44, 44, on ? '#234837' : '#315843');
       icon(ctx, row.slot.icon, lx + 30, y + 30, 36, on ? GOLD : SLOT_COLOR[row.slot.id]);
-      text(row.slot.name, lx + 64, y + 26, 18, on ? '#2b2140' : '#fff', 'left', false);
+      text(row.slot.name, lx + 64, y + 26, 18, on ? '#234837' : '#fff', 'left', false);
       const path = e.spec ? row.slot[e.spec].name : '';
-      text(path || fit(ctx, `800 12px ${font}`, row.slot.blurb, 160), lx + 64, y + 46, 12, on ? '#4a3b66' : '#a9a4c4', 'left', false);
-      pips(ctx, lx + 232, y + 12, e.lv, G.MAX_LEVEL, on ? '#2b2140' : GOLD, 8, 3);
+      text(path || fit(ctx, `800 12px ${font}`, row.slot.blurb, 160), lx + 64, y + 46, 12, on ? '#63452d' : '#586950', 'left', false);
+      pips(ctx, lx + 232, y + 12, e.lv, G.MAX_LEVEL, on ? '#234837' : GOLD, 8, 3);
       const up = G.nextUpgrade(save.gear, row.slot.id);
-      text(up.maxed ? 'MAX' : `${up.cost}`, lx + 318, y + 42, 15, up.maxed ? (on ? '#2b2140' : '#9dff9d') : (save.embers >= up.cost ? (on ? '#2b2140' : GOLD) : '#c46a6a'), 'right', false);
+      text(up.maxed ? 'MAX' : `${up.cost}`, lx + 318, y + 42, 15, up.maxed ? (on ? '#234837' : '#9dff9d') : (save.embers >= up.cost ? (on ? '#234837' : GOLD) : '#a8402b'), 'right', false);
     } else {
-      rect(ctx, lx + 8, y + 8, 44, 44, on ? '#2b2140' : '#3a3560');
+      rect(ctx, lx + 8, y + 8, 44, 44, on ? '#234837' : '#315843');
       icon(ctx, 'relic', lx + 30, y + 30, 36, on ? GOLD : '#ffb86b');
-      text('Relic', lx + 64, y + 26, 18, on ? '#2b2140' : '#fff', 'left', false);
+      text('Relic', lx + 64, y + 26, 18, on ? '#234837' : '#fff', 'left', false);
       const eq = relic ? G.relicById(relic.id).name : 'none carried';
-      text(eq, lx + 64, y + 46, 12, on ? '#4a3b66' : '#a9a4c4', 'left', false);
-      if (relic) pips(ctx, lx + 232, y + 12, relic.lv, 3, on ? '#2b2140' : GOLD, 8, 3);
+      text(eq, lx + 64, y + 46, 12, on ? '#63452d' : '#586950', 'left', false);
+      if (relic) pips(ctx, lx + 232, y + 12, relic.lv, 3, on ? '#234837' : GOLD, 8, 3);
     }
     region(lx, y, 330, rowH - 6, 'row', i);
   });
@@ -310,39 +310,40 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
   const { ctx, text, save, font } = env;
   const e = save.gear[slot.id];
   const up = G.nextUpgrade(save.gear, slot.id);
+  paper(ctx,dx+14,dy+14,52,52,16,'#285441');
   icon(ctx, slot.icon, dx + 40, dy + 40, 52, SLOT_COLOR[slot.id]);
   text(slot.name, dx + 80, dy + 38, 28, '#fff', 'left');
   text(`level ${e.lv} of ${G.MAX_LEVEL}${e.spec ? '  ·  ' + slot[e.spec].name : ''}`, dx + 80, dy + 60, 15, '#cdd3ff', 'left', false);
   let y = dy + 88;
-  for (const line of wrap(ctx, `600 14px ${font}`, slot.blurb, dw - 40)) { text(line, dx + 20, y, 14, '#a9a4c4', 'left', false); y += 18; }
+  for (const line of wrap(ctx, `600 14px ${font}`, slot.blurb, dw - 40)) { text(line, dx + 20, y, 14, '#586950', 'left', false); y += 18; }
   y += 6;
 
   const cols = 2;
   const colW = (dw - 60) / cols;
-  text('NOW', dx + 20, y, 12, '#8f8ab0', 'left', false);
+  text('NOW', dx + 20, y, 12, '#566e51', 'left', false);
   const nowRows = effectRows(slot, e.lv, e.spec);
   const nextSpec = e.spec || (up.needsSpec ? (ui.path === 0 ? 'a' : 'b') : null);
   const nextRows = up.maxed ? [] : G.describe(slot, up.to, nextSpec);
   y += 18;
   const top = y;
-  if (!nowRows.length) text('nothing yet', dx + 20, y + 6, 14, '#6e6a85', 'left', false);
+  if (!nowRows.length) text('nothing yet', dx + 20, y + 6, 14, '#546853', 'left', false);
   nowRows.forEach(([a, b], i) => {
     text(a, dx + 20, y + 6 + i * 20, 14, '#fff', 'left', false);
     text(b, dx + 20 + colW - 10, y + 6 + i * 20, 14, '#9dff9d', 'right', false);
   });
   if (!up.maxed) {
-    text('NEXT', dx + 40 + colW, top - 18, 12, '#8f8ab0', 'left', false);
+    text('NEXT', dx + 40 + colW, top - 18, 12, '#566e51', 'left', false);
     nextRows.forEach(([a, b], i) => {
       const before = nowRows.find((r) => r[0] === a);
       text(a, dx + 40 + colW, top + 6 + i * 20, 14, '#fff', 'left', false);
-      text(b, dx + 40 + colW * 2 - 20, top + 6 + i * 20, 14, before && before[1] === b ? '#a9a4c4' : GOLD, 'right', false);
+      text(b, dx + 40 + colW * 2 - 20, top + 6 + i * 20, 14, before && before[1] === b ? '#586950' : GOLD, 'right', false);
     });
   }
   y = top + Math.max(nowRows.length, nextRows.length, 1) * 20 + 22;
 
   // Choosing a path.
   if (up.needsSpec) {
-    text('CHOOSE A PATH FOR LEVEL 3', dx + 20, y, 12, '#8f8ab0', 'left', false);
+    text('CHOOSE A PATH FOR LEVEL 3', dx + 20, y, 12, '#566e51', 'left', false);
     y += 10;
     ['a', 'b'].forEach((k, i) => {
       const x = dx + 20 + i * ((dw - 50) / 2 + 10);
@@ -358,13 +359,13 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
     y += 120;
   } else if (e.lv >= G.SPEC_LEVEL) {
     const p = slot[e.spec];
-    text(`PATH: ${p.name.toUpperCase()}`, dx + 20, y, 12, '#8f8ab0', 'left', false);
+    text(`PATH: ${p.name.toUpperCase()}`, dx + 20, y, 12, '#566e51', 'left', false);
     // The other path is a click away too, not only on the R key.
     const other = slot[e.spec === 'a' ? 'b' : 'a'].name;
     const bw = 210;
     const can = save.embers >= G.RESPEC_COST;
     rect(ctx, dx + dw - 20 - bw, y - 20, bw, 28, can ? '#3a3560' : '#2a2640');
-    text(`Switch to ${other}  ${G.RESPEC_COST}`, dx + dw - 20 - bw / 2, y - 1, 13, can ? '#fff' : '#8f8ab0', 'center', false);
+    text(`Switch to ${other}  ${G.RESPEC_COST}`, dx + dw - 20 - bw / 2, y - 1, 13, can ? '#fff' : '#566e51', 'center', false);
     region(dx + dw - 20 - bw, y - 20, bw, 28, 'respec', 0);
     for (const line of wrap(ctx, `600 14px ${font}`, p.blurb, dw - 40)) { y += 18; text(line, dx + 20, y, 14, '#cdd3ff', 'left', false); }
     y += 12;
@@ -373,12 +374,12 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
   // The upgrade button.
   const by = dy + dh - 58;
   if (up.maxed) {
-    rect(ctx, dx + 20, by, dw - 40, 42, '#2f5a3a');
+    rect(ctx, dx + 20, by, dw - 40, 42, '#cee3c0');
     text('Fully upgraded', dx + dw / 2, by + 28, 18, '#9dff9d', 'center', false);
   } else {
     const can = save.embers >= up.cost;
-    rect(ctx, dx + 20, by, dw - 40, 42, can ? GOLD : '#4a4660');
-    text(`Upgrade to level ${up.to}   ${up.cost} embers`, dx + dw / 2, by + 28, 18, can ? '#2b2140' : '#8f8ab0', 'center', false);
+    rect(ctx, dx + 20, by, dw - 40, 42, can ? GOLD : '#d6d6bd');
+    text(`Upgrade to level ${up.to}   ${up.cost} embers`, dx + dw / 2, by + 28, 18, can ? '#234837' : '#566e51', 'center', false);
     region(dx + 20, by, dw - 40, 42, 'buy', 0);
   }
   // Sets.
@@ -386,7 +387,7 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
   for (const set of G.SETS) {
     const on = set.test(save.gear);
     ctx.font = `700 12px ${font}`;
-    text(`${on ? '✔' : '○'} ${set.name}`, sx, by - 10, 12, on ? '#9dff9d' : '#6e6a85', 'left', false);
+    text(`${on ? '✔' : '○'} ${set.name}`, sx, by - 10, 12, on ? '#9dff9d' : '#546853', 'left', false);
     sx += ctx.measureText(`${on ? '✔' : '○'} ${set.name}`).width + 22;
   }
 }
@@ -394,7 +395,7 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
 function drawRelics(env, dx, dy, dw, dh) {
   const { ctx, text, save, font } = env;
   text('RELICS', dx + 20, dy + 34, 26, '#fff', 'left');
-  text('One relic is carried into a race. Press Q, Shift or the gamepad Y to use it.', dx + 20, dy + 56, 13, '#a9a4c4', 'left', false);
+  text('One relic is carried into a race. Press Q, Shift or the gamepad Y to use it.', dx + 20, dy + 56, 13, '#586950', 'left', false);
   const cardW = (dw - 40 - 4 * 8) / 5;
   G.RELICS.forEach((r, i) => {
     const x = dx + 20 + i * (cardW + 8);
@@ -403,9 +404,9 @@ function drawRelics(env, dx, dy, dw, dh) {
     const on = ui.relicSel === i;
     rect(ctx, x, y, cardW, 78, on ? 'rgba(255,209,102,0.22)' : SOFT);
     if (on) { ctx.strokeStyle = GOLD; ctx.lineWidth = 2; ctx.strokeRect(x, y, cardW, 78); }
-    icon(ctx, 'relic', x + cardW / 2, y + 26, 30, lv ? '#ffb86b' : '#6e6a85');
+    icon(ctx, 'relic', x + cardW / 2, y + 26, 30, lv ? '#ffb86b' : '#546853');
     ctx.font = `800 12px ${font}`;
-    text(r.name, x + cardW / 2, y + 56, 12, lv ? '#fff' : '#8f8ab0', 'center', false);
+    text(r.name, x + cardW / 2, y + 56, 12, lv ? '#fff' : '#566e51', 'center', false);
     pips(ctx, x + cardW / 2 - 21, y + 64, lv, 3, GOLD, 8, 3);
     if (save.relic === r.id) text('carried', x + cardW / 2, y + 12, 10, '#9dff9d', 'center', false);
     region(x, y, cardW, 78, 'relic', i);
@@ -417,26 +418,26 @@ function drawRelics(env, dx, dy, dw, dh) {
   y += 10;
   for (const line of wrap(ctx, `600 15px ${font}`, r.blurb, dw - 40)) { y += 20; text(line, dx + 20, y, 15, '#cdd3ff', 'left', false); }
   y += 30;
-  text('NOW', dx + 20, y, 12, '#8f8ab0', 'left', false);
-  text(lv ? r.line(r.lv[lv - 1]) : 'not owned', dx + 20, y + 22, 15, lv ? '#9dff9d' : '#6e6a85', 'left', false);
+  text('NOW', dx + 20, y, 12, '#566e51', 'left', false);
+  text(lv ? r.line(r.lv[lv - 1]) : 'not owned', dx + 20, y + 22, 15, lv ? '#9dff9d' : '#546853', 'left', false);
   y += 52;
   if (lv < 3) {
-    text(`NEXT  level ${lv + 1}`, dx + 20, y, 12, '#8f8ab0', 'left', false);
+    text(`NEXT  level ${lv + 1}`, dx + 20, y, 12, '#566e51', 'left', false);
     text(r.line(r.lv[lv]), dx + 20, y + 22, 15, GOLD, 'left', false);
   }
   const by = dy + dh - 58;
   if (lv >= 3) {
-    rect(ctx, dx + 20, by, dw - 40, 42, '#2f5a3a');
+    rect(ctx, dx + 20, by, dw - 40, 42, '#cee3c0');
     text('Fully upgraded', dx + dw / 2, by + 28, 18, '#9dff9d', 'center', false);
   } else {
     const can = save.embers >= r.cost[lv];
-    rect(ctx, dx + 20, by, (dw - 50) * 0.6, 42, can ? GOLD : '#4a4660');
-    text(lv ? `Upgrade  ${r.cost[lv]}` : `Buy  ${r.cost[lv]}`, dx + 20 + (dw - 50) * 0.3, by + 28, 18, can ? '#2b2140' : '#8f8ab0', 'center', false);
+    rect(ctx, dx + 20, by, (dw - 50) * 0.6, 42, can ? GOLD : '#d6d6bd');
+    text(lv ? `Upgrade  ${r.cost[lv]}` : `Buy  ${r.cost[lv]}`, dx + 20 + (dw - 50) * 0.3, by + 28, 18, can ? '#234837' : '#566e51', 'center', false);
     region(dx + 20, by, (dw - 50) * 0.6, 42, 'buy', 0);
   }
   if (lv > 0 && save.relic !== r.id) {
     const w = (dw - 50) * 0.4;
-    rect(ctx, dx + dw - 20 - w, by, w, 42, '#3a3560');
+    rect(ctx, dx + dw - 20 - w, by, w, 42, '#cee3c0');
     text('Carry (E)', dx + dw - 20 - w / 2, by + 28, 17, '#fff', 'center', false);
     region(dx + dw - 20 - w, by, w, 42, 'equip', 0);
   }
@@ -520,14 +521,14 @@ export function drawRaceHud(env, race) {
   ctx.lineTo(25, 139);
   ctx.closePath();
   ctx.fill();
-  text(`${race.collected}`, 48, 146, 20, '#ffd166', 'left');
+  text(`${race.collected}`, 48, 146, 20, '#f5bf56', 'left');
 
   // Standings.
   const rows = race.standings();
   const summitM = (world.platforms[world.camps[0]].y - race.level.top) / 10;
   const x = view.w - 232;
-  rect(ctx, x, 14, 218, 26 + rows.length * 25, 'rgba(25,18,45,0.62)');
-  text('RACE', x + 12, 32, 12, '#8f8ab0', 'left', false);
+  rect(ctx, x, 14, 218, 26 + rows.length * 25, '#fffcf0f7');
+  text('RACE', x + 12, 32, 12, '#566e51', 'left', false);
   const lead = rows[0];
   rows.forEach((r, i) => {
     const y = 58 + i * 25;
@@ -540,7 +541,8 @@ export function drawRaceHud(env, race) {
     ctx.fill();
     text(r.name, x + 50, y, 15, me ? GOLD : '#fff', 'left', false);
     let gap;
-    if (r.finished) gap = fmtT(r.t);
+    if(r.out)gap='OUT';
+    else if (r.finished) gap = fmtT(r.t);
     else if (i === 0) gap = '';
     // Behind a climber still on the way: the gap to them. Behind a finisher: what is left to the summit.
     else gap = `-${Math.max(1, Math.round((lead.finished ? summitM : lead.height) - r.height))} m`;
@@ -562,7 +564,7 @@ export function drawRaceHud(env, race) {
   ctx.fillRect(bx - 3, y0 - len, 6, len);
   for (let c = 1; c < world.camps.length; c++) {
     const f = (world.platforms[world.camps[0]].y - world.platforms[world.camps[c]].y) / total;
-    ctx.fillStyle = '#ffd166';
+    ctx.fillStyle = '#f5bf56';
     ctx.fillRect(bx - 9, y0 - len * f - 2, 18, 4);
   }
   const mark = (h, color, big) => {
@@ -571,7 +573,7 @@ export function drawRaceHud(env, race) {
     const s = big ? 9 : 6;
     ctx.fillRect(bx - s, y0 - len * f - s / 2, s * 2, s);
   };
-  for (const r of race.racers) mark(r.finished ? total / 10 : r.height(), r.persona.color, false);
+  for (const r of race.racers) if(!r.out)mark(r.finished ? total / 10 : r.height(), r.persona.color, false);
   mark(race.heightOf(world), '#fff', true);
 
   // Where the rivals are when they are off the screen. Markers that would land on top of each other
@@ -579,7 +581,7 @@ export function drawRaceHud(env, race) {
   const screenH = view.h;
   const placed = [];
   const off = race.racers
-    .filter((r) => !r.finished)
+    .filter((r) => !r.out && !r.finished)
     .map((r) => ({ r, sy: r.p.y - view.camY, sx: r.p.x + CFG_HALF - view.camX }))
     .filter((o) => o.sy <= 40 || o.sy >= screenH - 40)
     .sort((a, b) => a.sx - b.sx);
@@ -597,6 +599,7 @@ export function drawRaceHud(env, race) {
       const gap = (q.w + lw) / 2 + 14;
       if (q.up === up && Math.abs(q.x - ax) < gap) ax = q.x + gap;
     }
+    r.markX=r.markX==null?ax:r.markX+(ax-r.markX)*.2; ax=r.markX;
     placed.push({ x: ax, up, w: lw });
     ctx.fillStyle = r.persona.color;
     ctx.beginPath();
@@ -701,7 +704,7 @@ export function drawResults(env, race, sum) {
   ctx.fillStyle = sum.place === 1 && !race.dnf ? 'rgba(12,8,30,0.38)' : 'rgba(12,8,30,0.7)';
   ctx.fillRect(0, 0, view.w, view.h);
   rect(ctx, x0, y0, W, 470, PANEL);
-  const head = race.dnf ? 'RACE CALLED' : sum.place === 1 ? 'YOU WON!' : `${PLACE_NAMES[sum.place - 1]} PLACE`;
+  const head = race.lost?'STORM CAUGHT YOU':race.dnf ? 'RACE CALLED' : sum.place === 1 ? 'YOU WON!' : `${PLACE_NAMES[sum.place - 1]} PLACE`;
   text(head, cx, y0 + 56, 46, sum.place === 1 && !race.dnf ? GOLD : '#fff');
   text(race.def.name, cx, y0 + 84, 18, '#cdd3ff');
   const rows = race.results();
@@ -715,13 +718,13 @@ export function drawResults(env, race, sum) {
     ctx.arc(x0 + 72, y - 7, 8, 0, Math.PI * 2);
     ctx.fill();
     text(r.name, x0 + 92, y, 20, me ? GOLD : '#fff', 'left', false);
-    text(r.finished ? fmtT(r.t) : `${Math.round(r.height)} m`, x0 + W - 36, y, 18, '#cdd3ff', 'right', false);
+    text(r.out?'OUT':r.finished ? fmtT(r.t) : `${Math.round(r.height)} m`, x0 + W - 36, y, 18, '#cdd3ff', 'right', false);
   });
   let y = y0 + 128 + rows.length * 32 + 22;
-  text('PURSE', x0 + 40, y, 14, '#8f8ab0', 'left', false);
+  text('PURSE', x0 + 40, y, 14, '#566e51', 'left', false);
   text(`${sum.prize}`, x0 + W - 40, y, 18, '#fff', 'right', false);
   y += 28;
-  text(`EMBERS COLLECTED${sum.emberBonus ? ' (with bonus)' : ''}`, x0 + 40, y, 14, '#8f8ab0', 'left', false);
+  text(`EMBERS COLLECTED${sum.emberBonus ? ' (with bonus)' : ''}`, x0 + 40, y, 14, '#566e51', 'left', false);
   text(`${sum.embers}`, x0 + W - 40, y, 18, '#fff', 'right', false);
   y += 32;
   text('EARNED', x0 + 40, y, 15, GOLD, 'left', false);

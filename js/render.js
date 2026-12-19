@@ -1,10 +1,14 @@
+import {skyLight} from './routes.js';
+import {stormFront} from './tempest.js';
+import {freight,crate} from './vault.js';
+import {valley,pilgrim} from './ink.js';
 // Canvas 2D drawing. Anything with gradients or many paths is drawn once into an
 // offscreen sprite; a frame is mostly drawImage and a handful of shapes.
 import { CFG, CLIMB_KEYS, windStrength, WORLD_W } from './sim.js';
 import {
-  ISLE_PAD_X, ISLE_PAD_TOP, ISLE_PAD_BOTTOM, rng,
-  isleSprite, skySprite, sunSprite, starSprite, cloudSprite, farSprite,
-  stormSprite, ringSprite, rockSprite, thornSprite, campSprite, rainSprite, beamSprite,
+  ISLE_PAD_X, ISLE_PAD_TOP, ISLE_PAD_BOTTOM,
+  isleSprite,
+  ringSprite, rockSprite, thornSprite, campSprite, rainSprite, beamSprite,
 } from './art.js';
 import { BAND, zoneOfBand } from './endless.js';
 
@@ -18,17 +22,11 @@ let canvas;
 let sprites = [];
 let camps = [];
 let thorns = [];
-let skies = [];
-let suns = [];
-let stars = null;
 let rainSheet = null;
-let clouds = [];
-let far = [];
-let stormTile = null;
+
 let ring = null;
 let rock = null;
 let beam = null;
-let scenery = [];
 let zoneTops = [0, -2800, -5500];
 let builtFor = '';
 let builtLevel = null;
@@ -69,29 +67,13 @@ export function buildSprites(world, level) {
   sprites = world.platforms.map((q, i) => (endlessView && Math.abs(q.y - py) > 3000 ? null : isleSprite(q, i, k)));
   camps = world.platforms.map((q) => (q.camp !== undefined || q.summit ? campSprite(q, k) : null));
   thorns = world.hazards.map((z) => thornSprite(z.w, z.h, k));
-  skies = [0, 1, 2].map(skySprite);
-  // Backgrounds are soft, so they can be painted at a lower resolution.
-  const soft = k * 0.75;
-  suns = [0, 1, 2].map((z) => sunSprite(z, soft));
-  stars = starSprite(k);
   rainSheet = rainSprite(k);
-  clouds = [0, 1, 2].map((z) => [cloudSprite(z, 11 + z, soft), cloudSprite(z, 57 + z, soft)]);
-  far = [0, 1, 2].map((z) => [farSprite(z, 2 + z * 6, soft), farSprite(z, 3 + z * 6, soft)]);
-  stormTile = stormSprite(k);
+
   ring = ringSprite(k);
   rock = rockSprite(k);
   beam = beamSprite(k);
 
-  const r = rng(4242);
-  scenery = [];
-  for (let i = 0; i < 80; i++) {
-    const cloud = i % 2 === 0;
-    const depth = i % 4 < 2 ? 0.18 : 0.36;
-    scenery.push({ x: r() * 2400 - 400, y: 500 - r() * 9400, depth, cloud, v: (i >> 2) % 2, size: depth > 0.3 ? 0.5 + r() * 0.18 : 0.3 + r() * 0.12 });
-  }
-  // Far things are drawn first.
-  scenery.sort((a, b2) => a.depth - b2.depth);
-  zoneTops = [0, -2760, -5500];
+  zoneTops = level.seed?[0,...[1,2].map(i=>level.platforms.find(p=>p.zone===i).y)]:[0,-2760,-5500];
   view.top = level.top;
 }
 
@@ -136,128 +118,29 @@ export function resetScarf(x, y) {
   for (let i = 0; i < 16; i += 2) { scarf[i] = x; scarf[i + 1] = y; }
 }
 
-// Hero drawn in Blender: 5 x 3 cells of 128 px. 0-7 run, 8 stand, 9 rising, 10 falling,
-// 11 rope hang (no front arm), 12 the front arm on its own. See tools/blender/hero_sheet.py.
-const sheet = new Image();
-let sheetReady = false;
-// The game waits for this (as for the other pictures), so the climber never pops from the stand-in drawing to the real one.
-export const heroReady = new Promise((done) => {
-  sheet.onload = () => { sheetReady = true; done(); };
-  sheet.onerror = () => done();
-});
-sheet.src = 'assets/hero-sheet.png';
-const CELL = 128;
-const HERO_S = 45.8 / CELL;      // game px per sheet px
-const HERO_OX = 58.6;            // sheet px of the hero's centre line in a cell
-const HERO_OY = 115.7;           // sheet px of the soles in a cell
-const SHOULDER_X = 61.8;
-const SHOULDER_Y = 41.7;
-const ARM_LEN = 35 * HERO_S;     // shoulder to the middle of the glove, in game px
-const GLOVE = '#995e40';
-
-// The back arm is the front arm's picture in shadow, made once.
-let backArm = null;
-function backArmSheet() {
-  if (backArm || !sheetReady) return backArm;
-  const c = document.createElement('canvas');
-  c.width = CELL;
-  c.height = CELL;
-  const g = c.getContext('2d');
-  g.drawImage(sheet, 2 * CELL, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
-  g.globalCompositeOperation = 'source-atop';
-  g.fillStyle = 'rgba(40,20,50,0.38)';
-  g.fillRect(0, 0, CELL, CELL);
-  backArm = c;
-  return c;
-}
-
-// One arm from the shoulder (sx, sy) to (tx, ty) in the hero's own frame, stretched a little if it
-// has to, so the glove lands exactly where it grips.
-function armTo(g, img, sx, sy, tx, ty, fromSheet) {
-  const dx = tx - sx;
-  const dy = ty - sy;
-  const k = Math.max(0.72, Math.min(1.55, Math.hypot(dx, dy) / ARM_LEN));
-  const sz = CELL * HERO_S;
-  g.save();
-  g.translate(sx, sy);
-  g.rotate(Math.atan2(dy, dx));
-  g.scale(k, 1);
-  if (fromSheet) g.drawImage(img, 2 * CELL, 2 * CELL, CELL, CELL, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
-  else g.drawImage(img, 0, 0, CELL, CELL, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
-  g.restore();
-}
-
-// A ledge climb, drawn from the hero sheet: hang from both hands on the lip, haul the chest up with
-// a strain in the shoulders, lean in and roll a knee over the edge, then stand. Called with the
-// canvas already moved to the climber's feet; `lip` is the edge being climbed, in world units.
-function drawClimber(g, cx, feet, f, u, lip, t) {
-  const [hang, haul, knee] = CLIMB_KEYS;
-  const sz = CELL * HERO_S;
-  const smooth = (a, b, v) => { const x = Math.max(0, Math.min(1, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
-  // Lean toward the isle as the weight goes over the edge, and straighten up to stand.
-  const lean = f * (0.34 * smooth(haul - 0.1, knee, u) - 0.34 * smooth(knee + 0.04, 1, u));
-  // Effort: a small quiver while hauling, none while hanging still or standing.
-  const strain = u > hang && u < haul ? Math.sin(t * 19) * 0.45 * Math.sin(Math.PI * (u - hang) / (haul - hang)) : 0;
-  const cell = u < haul ? 11 : u < knee + 0.1 ? 9 : 8;
-  const handsOn = u < knee + 0.02;
-  const pivot = 13;   // the hips, above the feet
-  g.save();
-  g.translate(cx, feet + strain);
-  g.translate(0, -pivot);
-  g.rotate(lean);
-  g.translate(0, pivot);
-  g.scale(f, 1);
-  // The lip in the hero's own (turned, leaned) frame.
-  const wx = lip.x - cx;
-  const wy = lip.y - (feet + strain) + pivot;
-  const c = Math.cos(-lean);
-  const s = Math.sin(-lean);
-  const lx = (wx * c - wy * s) * f;
-  const ly = wx * s + wy * c - pivot;
-  const shx = (SHOULDER_X - HERO_OX) * HERO_S;
-  const shy = (SHOULDER_Y - HERO_OY) * HERO_S;
-  g.imageSmoothingQuality = 'high';
-  const back = backArmSheet();
-  // The far arm reaches a little further onto the isle, to the darker glove.
-  if (handsOn && back) armTo(g, back, shx - 2.2, shy + 0.8, lx + 3.5, ly + 0.5, false);
-  g.drawImage(sheet, (cell % 5) * CELL, Math.floor(cell / 5) * CELL, CELL, CELL, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
-  if (handsOn) armTo(g, sheet, shx, shy, lx, ly + 0.5, true);
-  g.restore();
-  return handsOn;
-}
-
 let squash = 0;
 let wasAir = false;
 let climbEnd = false;
 let stride = 0;
 
-function limb(g, x0, y0, x1, y1, x2, y2, width, color) {
-  g.strokeStyle = color;
-  g.lineWidth = width;
-  g.beginPath();
-  g.moveTo(x0, y0);
-  g.lineTo(x1, y1);
-  g.lineTo(x2, y2);
-  g.stroke();
-}
-
-function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip = null) {
+function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip=null) {
   const cx = x + CFG.w / 2;
   const feet = y + CFG.h;
   const f = p.face;
   const air = p.ground < 0;
-  // A climb ends standing, not landing, so it gets no squash.
-  if (wasAir && !air && !climbEnd) squash = 1;
-  wasAir = air && !p.climb;
-  climbEnd = false;
-  squash = Math.max(0, squash - dt * 7);
+  if (wasAir && !air && !climbEnd) {
+    squash = 1;
+    emit(cx,feet,9,'#ffeea8',90,200,2,55);
+  } else if (!wasAir && air && p.vy < -150) squash = -0.8;   // a jump stretches the body as it leaves the ground
+  wasAir = air && !p.climb; climbEnd=false;
+  squash *= Math.exp(-16*dt);
   const running = !air && Math.abs(p.vx) > 30;
   if (running) stride += dt * Math.abs(p.vx) * 0.058;
 
   // Scarf: a short chain that trails the neck.
   scarf[0] = cx - f * 4;
-  scarf[1] = y + (sheetReady ? 8.5 : 13);
-  const follow = Math.min(1, dt * 30);
+  scarf[1] = y + (CFG.h - 28);
+  const follow = 1-Math.exp(-38*dt);
   for (let i = 2; i < 16; i += 2) {
     const tx = scarf[i - 2] - f * 4 - p.vx * 0.008 + windNow * 0.011 * (i > 2 ? 1 : 0.4);
     const ty = scarf[i - 1] + 1.4 - p.vy * 0.006 + Math.sin(t * 9 + i) * 0.7;
@@ -282,235 +165,33 @@ function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip = null) {
 
   g.save();
   g.translate(cx, feet);
-  g.scale(1 + squash * 0.18, 1 - squash * 0.18);
+  g.scale(1 + squash * 0.125, 1 - squash * 0.125);
   g.translate(-cx, -feet);
 
-  if (sheetReady && p.climb && lip) {
-    const gripping = drawClimber(g, cx, feet, f, p.climb.u, lip, t);
-    g.restore();
-    if (gripping) {
-      // The gloves over the grass of the lip, fingers curled onto it, so the grip reads at a glance.
-      // The far hand sits a little further in and a shade darker.
-      const inward = p.climb.inward;
-      g.strokeStyle = 'rgba(36,26,46,0.8)';
-      g.lineWidth = 0.9;
-      for (const [off, color] of [[4, '#7d4a32'], [0.5, GLOVE]]) {
-        g.fillStyle = color;
-        g.beginPath();
-        g.ellipse(lip.x + inward * off, lip.y + 0.6, 2.5, 1.8, 0, 0, TAU);
-        g.fill();
-        g.stroke();
-      }
-    }
-    scarfTail(g);
-    return;
-  }
-
-  if (sheetReady) {
-    const bob = !air && !running ? Math.sin(t * 2.6) * 0.5 : 0;
-    let cell = 8;
-    if (anchor && !armOnly) cell = 11;
-    else if (air) cell = p.vy < 0 ? 9 : 10;
-    else if (running) cell = Math.floor(((stride / TAU) % 1) * 8 + 8) % 8;
-    g.save();
-    g.translate(cx, feet + bob);
-    // Knocked about: a quick wobble about the waist while stunned.
-    if (p.stun > 0) {
-      g.translate(0, -16);
-      g.rotate(Math.sin(t * 34) * 0.22 * Math.min(1, p.stun * 3));
-      g.translate(0, 16);
-    }
-    g.scale(f, 1);
-    g.imageSmoothingQuality = 'high';
-    const dx = -HERO_OX * HERO_S;
-    const dy = -HERO_OY * HERO_S;
-    const sz = CELL * HERO_S;
-    g.drawImage(sheet, (cell % 5) * CELL, Math.floor(cell / 5) * CELL, CELL, CELL, dx, dy, sz, sz);
-    if (anchor) {
-      // The front arm is its own picture, turned to point along the rope.
-      const shx = (SHOULDER_X - HERO_OX) * HERO_S;
-      const shy = (SHOULDER_Y - HERO_OY) * HERO_S;
-      const ang = Math.atan2(anchor.y - (feet + shy), (anchor.x - cx) * f - shx);
-      g.translate(shx, shy);
-      g.rotate(ang);
-      g.drawImage(sheet, 2 * CELL, 2 * CELL, CELL, CELL, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
-    }
-    g.restore();
-    g.restore();
-    scarfTail(g);
-    return;
-  }
-
-  const hipY = y + 24;
-  const breathe = !air && !running ? Math.sin(t * 2.6) * 0.6 : 0;
-  const INK = '#241a2e';
-  // Limbs are single strokes: a second outline stroke under each one caused long
-  // frames on integrated graphics, so the dark edge comes from darker colours instead.
-  const inked = (x0, y0, x1, y1, x2, y2, width, color) => limb(g, x0, y0, x1, y1, x2, y2, width + 0.6, color);
-  const mitten = (mx, my) => {
-    g.fillStyle = '#8a4f2c';
-    g.strokeStyle = INK;
-    g.lineWidth = 1.3;
-    g.beginPath();
-    g.arc(mx, my, 3.8, 0, TAU);
-    g.fill();
-    g.stroke();
-  };
-
-  // Navy legs and oversized laced boots.
-  for (let leg = 0; leg < 2; leg++) {
-    const hx = cx + (leg ? 3.5 : -3.5);
-    let fx = hx;
-    let fy = feet - 2;
-    let kx = hx + f * 0.8;
-    let ky = y + 28.5;
-    if (running) {
-      const s = stride + leg * Math.PI;
-      fx = hx + Math.sin(s) * 7 * f;
-      fy = feet - 2 - Math.max(0, Math.cos(s)) * 6;
-      kx = (hx + fx) / 2 + f * 3;
-      ky = (hipY + fy) / 2;
-    } else if (air) {
-      const tuck = p.vy < 0 ? 1 : 0.35;
-      fx = hx - f * (leg ? 6 : 1) * tuck;
-      fy = feet - 1 - (leg ? 6 : 2) * tuck;
-      kx = hx + f * (leg ? 2 : 6) * tuck;
-      ky = y + 28;
-    }
-    inked(hx, hipY, kx, ky, fx, fy - 2, 5, leg ? '#2c3a5e' : '#1d2640');
-    inked(fx - f * 1.5, fy - 2, fx - f, fy, fx + f * 3.5, fy, 4.8, leg ? '#8f5226' : '#6a3a1a');
-    g.fillStyle = '#f0d9a8';
-    g.fillRect(fx - 0.5, fy - 3.4, 2, 1.2);
-  }
-
-  // Back arm.
-  const shoulderY = y + 16 + breathe;
-  const swing = running ? Math.sin(stride) * 6 : 0;
-  const backY = shoulderY + (air ? 3 : 9);
-  inked(cx - f * 3, shoulderY, cx - f * 6 - swing * 0.5, shoulderY + 5, cx - f * 5 - swing, backY, 4.6, '#a97414');
-  mitten(cx - f * 5 - swing, backY + 1);
-
-  // Long oilskin coat that flares in the air.
-  const top = y + 12 + breathe;
-  const hem = y + 25.5;
-  const flare = air ? Math.min(3, Math.abs(p.vy) * 0.006) : 0;
-  g.fillStyle = '#f2b824';
-  g.strokeStyle = INK;
-  g.lineWidth = 1.5;
-  g.beginPath();
-  g.moveTo(cx - 7, top);
-  g.lineTo(cx + 7, top);
-  g.lineTo(cx + 9 - (f < 0 ? 0 : flare * 0.3), hem);
-  g.lineTo(cx - 9 - (f > 0 ? flare : 0) + (f < 0 ? flare * 0.3 : 0), hem);
-  g.closePath();
-  g.fill();
-  g.stroke();
-  g.fillStyle = '#ffd65a';
-  g.fillRect(cx - 6, top + 2, 3.2, 11);
-  g.fillStyle = '#b97f16';
-  g.fillRect(cx + 3.5, top + 2, 3, 11.5);
-  g.fillStyle = INK;
-  g.fillRect(cx + f * 2 - 1, top + 6, 2, 2);
-  g.fillRect(cx + f * 2 - 1, top + 11, 2, 2);
-
-  // Rope strap and the brass lantern on the hip.
-  g.strokeStyle = '#7a4a2a';
-  g.lineWidth = 1.8;
-  g.beginPath();
-  g.moveTo(cx + f * 6, top + 1);
-  g.lineTo(cx - f * 6, top + 11);
-  g.stroke();
-  const lx = cx - f * 6.5;
-  const ly = top + 11 + (running ? Math.cos(stride * 2) * 0.8 : 0);
-  g.fillStyle = 'rgba(255,214,120,0.22)';
-  g.beginPath();
-  g.arc(lx, ly + 3, 8, 0, TAU);
-  g.fill();
-  g.fillStyle = '#8c6424';
-  g.fillRect(lx - 3, ly, 6, 7);
-  g.fillStyle = '#ffe9a3';
-  g.fillRect(lx - 1.6, ly + 1.8, 3.2, 3.6);
-
-  // Deep hood: shadowed face with two bright eyes.
-  const hy = y + 6.5 + breathe;
-  g.fillStyle = '#f2b824';
-  g.strokeStyle = INK;
-  g.lineWidth = 1.6;
-  g.beginPath();
-  g.moveTo(cx - f * 9, hy + 6);
-  g.quadraticCurveTo(cx - f * 13, hy - 8, cx - f * 1, hy - 10.5);
-  g.quadraticCurveTo(cx + f * 10, hy - 9, cx + f * 9.5, hy + 2);
-  g.quadraticCurveTo(cx + f * 8, hy + 8, cx, hy + 7.5);
-  g.closePath();
-  g.fill();
-  g.stroke();
-  g.fillStyle = '#1b1426';
-  g.beginPath();
-  g.ellipse(cx + f * 2.8, hy + 0.5, 5.6, 6, 0, 0, TAU);
-  g.fill();
-  g.fillStyle = '#fff1c4';
-  const blink = t % 3.7 < 0.12 ? 0.6 : 2.2;
-  g.fillRect(cx + f * 1.6 - 1, hy - 0.8, 1.8, blink);
-  g.fillRect(cx + f * 5.2 - 1, hy - 0.8, 1.8, blink);
-
-  // Striped scarf wrapped under the hood.
-  g.lineCap = 'round';
-  g.strokeStyle = INK;
-  g.lineWidth = 6.4;
-  g.beginPath();
-  g.moveTo(cx - 6, y + 13.5 + breathe);
-  g.lineTo(cx + 6, y + 13.5 + breathe);
-  g.stroke();
-  g.strokeStyle = '#2fb3ab';
-  g.lineWidth = 4.4;
-  g.stroke();
-  g.fillStyle = '#146d72';
-  g.fillRect(cx - 4, y + 11.5 + breathe, 2, 4);
-  g.fillRect(cx + 2, y + 11.5 + breathe, 2, 4);
-
-  // Front arm reaches along the line when swinging.
-  if (anchor) {
-    const dx = anchor.x - cx;
-    const dy = anchor.y - shoulderY;
-    const d = Math.sqrt(dx * dx + dy * dy) || 1;
-    inked(cx + f * 3, shoulderY, cx + (dx / d) * 7 + f * 2, shoulderY + (dy / d) * 7, cx + (dx / d) * 13, shoulderY + (dy / d) * 13, 4.8, '#e0a51c');
-    mitten(cx + (dx / d) * 14, shoulderY + (dy / d) * 14);
-  } else {
-    const hx = cx + f * 5 + swing;
-    const armY = air ? shoulderY - (p.vy < 0 ? 4 : -4) : shoulderY + 9;
-    inked(cx + f * 3, shoulderY, cx + f * 7 + swing * 0.5, shoulderY + 5, hx, armY, 4.8, '#e0a51c');
-    mitten(hx, armY + 1);
-  }
+  // Cloth always moves a little; it whips harder the faster the climber goes or the harder the wind blows.
+  scarfTail(g,t,0.9 + 2.2*Math.min(1,Math.hypot(p.vx,p.vy)/420) + Math.min(1.6,Math.abs(windNow)*0.004));
+  pilgrim(g,f,p,t,stride,air,running,lip||anchor,cx,feet);
   g.restore();
-  scarfTail(g);
 }
 
-// The loose tail of the scarf, striped, drawn over everything.
-function scarfTail(g) {
-  const INK = '#241a2e';
-  g.lineCap = 'round';
+function scarfTail(g,t,amp) {
+  // A wave runs down the cloth, bigger toward the tip, so it ripples instead of standing out like a blade.
+  const ripple=i=>Math.sin(t*12-i*.62)*amp*(i/14)*(.7+.3*Math.sin(t*3.1+i));
   g.beginPath();
-  g.moveTo(scarf[0], scarf[1]);
-  for (let i = 2; i < 16; i += 2) g.lineTo(scarf[i], scarf[i + 1]);
-  g.strokeStyle = INK;
-  g.lineWidth = 5.6;
-  g.stroke();
-  g.strokeStyle = '#2fb3ab';
-  g.lineWidth = 3.8;
-  g.stroke();
-  // Stripes as short separate segments: dashed strokes cost long frames on this GPU.
-  g.lineCap = 'butt';
-  g.strokeStyle = '#146d72';
-  g.beginPath();
-  for (let i = 2; i < 16; i += 4) {
-    g.moveTo(scarf[i], scarf[i + 1]);
-    g.lineTo((scarf[i] + scarf[i - 2]) / 2, (scarf[i + 1] + scarf[i - 1]) / 2);
+  for(const side of [-1,1]){
+    const edge=i=>scarf[i+1]+ripple(i)+side*(4.2-i*.2);
+    for(let j=0;j<8;j++){
+      const i=side<0?j*2:14-j*2;
+      const k=i-side*2, y=edge(i);
+      if(!j||j===7)g.lineTo(scarf[i],y);
+      else g.quadraticCurveTo(scarf[i],y,(scarf[i]+scarf[k])/2,(y+edge(k))/2);
+    }
   }
-  g.stroke();
+  g.fillStyle='#cf1635';g.fill();g.lineWidth=1;g.strokeStyle='#290d20';g.stroke();
 }
 
 // Drifting pollen and petals, or a scrolling sheet of rain, in screen space.
-const MOTES = 40;
+const MOTES = 9;
 const motes = new Float32Array(MOTES * 2);
 for (let i = 0; i < motes.length; i++) motes[i] = Math.random() * 1600;
 let lastCamX = 0;
@@ -524,17 +205,9 @@ function weather(g, zi, t, dt) {
   lastCamX = view.camX;
   lastCamY = view.camY;
   if (Math.abs(dy) > 200) dx = dy = 0;
-  if (zi === 2) {
-    rainX = (((rainX - 130 * dt - dx) % 512) + 512) % 512;
-    rainY = (((rainY + 900 * dt - dy) % 512) + 512) % 512;
-    for (let x = rainX - 512; x < view.w; x += 512) {
-      for (let y = rainY - 512; y < view.h; y += 512) g.drawImage(rainSheet.c, x, y, 512, 512);
-    }
-    return;
-  }
   const w = view.w + 40;
   const h = view.h + 40;
-  g.fillStyle = zi ? '#ff9db0' : '#fff6c8';
+  g.fillStyle = '#fffaf0';
   for (let i = 0; i < MOTES; i++) {
     const j = i * 2;
     const vx = zi ? -34 - (i % 5) * 6 : Math.sin(t * 0.7 + i) * 16;
@@ -562,8 +235,8 @@ function flame(g, x, y, t, seed) {
 }
 
 // The camera holds its height through ordinary hops and follows real climbs.
-let focusY = 0;
-let climbLatch = false;  // a climb was being drawn last frame
+let focusY = 0, leadX = 0;
+let climbLatch=false;
 let ropeSeen = -1;
 let ropeAge = 0;
 let lastAnchor = null;   // where the rope was last attached, for the reel-in
@@ -605,7 +278,7 @@ function retractPose(r, hx, hy, dt) {
   return { u, e, tx, ty, nx, ny, L };
 }
 
-function drawRetract(g, r, pose, hx, hy, face, t, dt) {
+function drawRetract(g, r, pose, hx, hy, face, t, dt,rig) {
   const { u, e, tx, ty, nx, ny } = pose;
   const age = r.age;
   const start = Math.min(1, age / 0.05);
@@ -637,7 +310,7 @@ function drawRetract(g, r, pose, hx, hy, face, t, dt) {
   g.lineJoin = 'round';
   // Motion blur: faint copies of where the line was a frame or two ago.
   if (u > 0.08 && u < 0.85) {
-    g.strokeStyle = '#f3d79a';
+    g.strokeStyle = ['#ffcb52','#7ef5ff','#ff8363'][rig]||'#f3d79a';
     g.lineWidth = 6.5;
     g.globalAlpha = 0.1 * fade;
     trace(rprev2);
@@ -657,10 +330,10 @@ function drawRetract(g, r, pose, hx, hy, face, t, dt) {
   g.lineWidth = 3.8;
   trace(rpts);
   g.stroke();
-  g.strokeStyle = '#f3d79a';
+  g.strokeStyle = ['#ffcb52','#7ef5ff','#ff8363'][rig]||'#f3d79a';
   g.lineWidth = 1.9;
   // The braid dashes stream toward the hand, like the line is being hauled in.
-  g.setLineDash(BRAID);
+  g.setLineDash(rig===1?[10,3]:rig===2?[2,2]:BRAID);
   g.lineDashOffset = age * 120;
   trace(rpts);
   g.stroke();
@@ -694,7 +367,7 @@ function drawRetract(g, r, pose, hx, hy, face, t, dt) {
   const prevX = rpts[(RN - 1) * 2];
   const prevY = rpts[(RN - 1) * 2 + 1];
   const spin = u < 0.82 ? Math.sin(age * 38) * 0.7 * (1 - e * 0.6) : 0.35 * Math.sin((u - 0.82) * 60) * (1 - u);
-  hookTip(g, tx, ty, Math.atan2(ty - prevY, tx - prevX) + spin, fade, 1.3);
+  hookTip(g, tx, ty, Math.atan2(ty - prevY, tx - prevX) + spin, fade, 1.3,rig);
   // A twinkle on the steel while it is moving fast.
   if (u > 0.2 && u < 0.8 && Math.floor(age * 60) % 3 === 0) {
     g.strokeStyle = 'rgba(255,255,255,0.9)';
@@ -730,9 +403,9 @@ function drawRetract(g, r, pose, hx, hy, face, t, dt) {
       g.beginPath();
       g.ellipse(hx - face * (9 + c * 2), hy + 11 + c * 1.6, 6.5 - c, 3.8, -0.25 * face, 0, TAU);
       g.stroke();
-      g.strokeStyle = '#f3d79a';
+      g.strokeStyle = ['#ffcb52','#7ef5ff','#ff8363'][rig]||'#f3d79a';
       g.lineWidth = 1.4;
-      g.setLineDash(BRAID);
+      g.setLineDash(rig===1?[10,3]:rig===2?[2,2]:BRAID);
       g.beginPath();
       g.ellipse(hx - face * (9 + c * 2), hy + 11 + c * 1.6, 6.5 - c, 3.8, -0.25 * face, 0, TAU);
       g.stroke();
@@ -743,7 +416,7 @@ function drawRetract(g, r, pose, hx, hy, face, t, dt) {
 }
 
 // One stretch of rope: dark core with a pale braid on top, bending through (cx, cy).
-function ropeStroke(g, hx, hy, tx, ty, cx, cy, alpha = 1) {
+function ropeStroke(g, hx, hy, tx, ty, cx, cy, alpha = 1, rig = -1) {
   g.globalAlpha = alpha;
   g.strokeStyle = '#3d2b1f';
   g.lineWidth = 3.6;
@@ -751,22 +424,28 @@ function ropeStroke(g, hx, hy, tx, ty, cx, cy, alpha = 1) {
   g.moveTo(tx, ty);
   g.quadraticCurveTo(cx, cy, hx, hy);
   g.stroke();
-  g.strokeStyle = '#f3d79a';
+  g.strokeStyle = ['#ffcb52','#7ef5ff','#ff8363'][rig]||'#f3d79a';
   g.lineWidth = 1.8;
-  g.setLineDash(BRAID);
+  g.setLineDash(rig===1?[10,3]:rig===2?[2,2]:BRAID);
   g.stroke();
   g.setLineDash(SOLID);
   g.globalAlpha = 1;
 }
 
 // The little steel hook at the end of the line, turned along the line.
-function hookTip(g, x, y, ang, alpha = 1, scale = 1) {
+function hookTip(g, x, y, ang, alpha = 1, scale = 1,rig=-1) {
   g.save();
   g.globalAlpha = alpha;
   g.translate(x, y);
   g.rotate(ang);
   g.scale(scale, scale);
-  g.strokeStyle = '#cfd6e8';
+  g.strokeStyle=['#ffd36b','#94f8ff','#ff9775'][rig]||'#cfd6e8';
+  if(rig>=0){
+    const head = new Path2D(['M-10 0H9L2 -5M9 0L2 5','M-8 0H7Q12 -9 2 -8M7 0Q12 9 2 8','M-10 0H10M8 -8V8M1 -6L8 0L1 6'][rig]);
+    g.lineWidth=4.8;g.strokeStyle='#192e46';g.stroke(head);
+    g.strokeStyle=['#ffcb52','#7ef5ff','#ff8363'][rig];g.lineWidth=2.3;g.stroke(head);
+    g.restore();return;
+  }
   g.lineWidth = 2.6;
   g.beginPath();
   g.arc(2, 0, 5.5, -2.5, 2.5, true);
@@ -821,38 +500,6 @@ function campLife(g, q, t) {
 }
 
 // ---------- Rivals and embers ----------
-// Each rival's own colouring of the hero sheet. Two things cost long frames with several rivals on screen:
-// drawing from a canvas that was painted with blend modes, and 'high' quality smoothing of any source that is
-// not a plain image. So the colouring is done once at 3/4 size (smoothed then), frozen into a bitmap, and
-// drawn with cheap smoothing; the plain sheet stands in for the few frames before the bitmap is ready.
-const RIVAL_SCALE = 0.75;
-const RIVAL_CELL = CELL * RIVAL_SCALE;
-const rivalSheets = new Map();
-function tinted(color) {
-  const have = rivalSheets.get(color);
-  if (have) return have.bitmap || sheet;
-  const entry = { bitmap: null };
-  rivalSheets.set(color, entry);
-  const c = document.createElement('canvas');
-  c.width = Math.round(sheet.naturalWidth * RIVAL_SCALE);
-  c.height = Math.round(sheet.naturalHeight * RIVAL_SCALE);
-  const g = c.getContext('2d');
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(sheet, 0, 0, c.width, c.height);
-  // Take the rival's hue and colour over the whole sprite but keep its light and shade, then give back its outline.
-  g.globalCompositeOperation = 'color';
-  g.globalAlpha = 0.92;
-  g.fillStyle = color;
-  g.fillRect(0, 0, c.width, c.height);
-  g.globalAlpha = 1;
-  g.globalCompositeOperation = 'destination-in';
-  g.drawImage(sheet, 0, 0, c.width, c.height);
-  g.globalCompositeOperation = 'source-over';
-  if (typeof createImageBitmap === 'function') createImageBitmap(c).then((b) => { entry.bitmap = b; }).catch(() => { entry.bitmap = c; });
-  else entry.bitmap = c;
-  return sheet;
-}
-
 let emberImg = null;
 function emberSprite() {
   if (emberImg) return emberImg;
@@ -893,38 +540,17 @@ function drawRival(g, r, alpha, t, dt) {
     const hy = y + 15;
     ropeStroke(g, hx, hy, anchor.x, anchor.y, (hx + anchor.x) / 2, (hy + anchor.y) / 2 + 3, 0.85);
   }
-  if (sheetReady) {
-    const img = tinted(color);
-    let cell = 8;
-    if (anchor) cell = 11;
-    else if (air) cell = p.vy < 0 ? 9 : 10;
-    else if (running) cell = Math.floor((((r.stride || 0) / TAU) % 1) * 8 + 8) % 8;
-    const sz = CELL * HERO_S;
-    g.save();
-    g.translate(cx, feet);
-    g.scale(f, 1);
-    g.imageSmoothingQuality = 'low';
-    const cr = img === sheet ? CELL : RIVAL_CELL;
-    g.drawImage(img, (cell % 5) * cr, Math.floor(cell / 5) * cr, cr, cr, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
-    if (anchor) {
-      const shx = (SHOULDER_X - HERO_OX) * HERO_S;
-      const shy = (SHOULDER_Y - HERO_OY) * HERO_S;
-      g.translate(shx, shy);
-      g.rotate(Math.atan2(anchor.y - (feet + shy), (anchor.x - cx) * f - shx));
-      g.drawImage(img, 2 * cr, 2 * cr, cr, cr, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
-    }
-    g.restore();
-  } else {
-    g.fillStyle = color;
-    g.fillRect(x + 3, y + 11, 16, 23);
-  }
+  g.save();
+  g.lineJoin='round';g.lineCap='round';
+  pilgrim(g,f,p,t,r.stride||0,air,running,anchor,cx,feet,color,true);
+  g.restore();
   // A name over the head, and stars when they are stunned.
   g.font = '700 13px system-ui, sans-serif';
   g.textAlign = 'center';
   g.fillStyle = 'rgba(20,12,40,0.7)';
   g.fillText(r.persona.name, cx + 1, y - 9);
   g.fillStyle = color;
-  g.fillText(r.persona.name, cx, y - 10);
+  g.strokeStyle='#18332c';g.lineWidth=3;g.strokeText(r.persona.name,cx,y-13);g.fillText(r.persona.name,cx,y-13);
   if (p.stun > 0) {
     g.fillStyle = '#fff2a8';
     for (let i = 0; i < 3; i++) {
@@ -941,26 +567,9 @@ function drawGhost(g, gh, t) {
   const cx = gh.x + CFG.w / 2;
   const feet = gh.y + CFG.h;
   if (Math.abs(gh.vx) > 20) ghostFace = gh.vx > 0 ? 1 : -1;
-  if (!sheetReady) {
-    g.globalAlpha = 0.35;
-    g.fillStyle = '#cfefff';
-    g.fillRect(gh.x + 3, gh.y + 11, 16, 23);
-    g.globalAlpha = 1;
-    return;
-  }
-  const img = tinted('#bfe9ff');
-  let cell = 8;
-  if (gh.vy < -80) cell = 9;
-  else if (gh.vy > 120) cell = 10;
-  else if (Math.abs(gh.vx) > 40) { ghostStride += Math.abs(gh.vx) * 0.001; cell = Math.floor(((ghostStride / TAU) % 1) * 8 + 8) % 8; }
-  const cr = img === sheet ? CELL : RIVAL_CELL;
-  const sz = CELL * HERO_S;
-  g.save();
-  g.globalAlpha = 0.38 + Math.sin(t * 3) * 0.05;
-  g.translate(cx, feet);
-  g.scale(ghostFace, 1);
-  g.imageSmoothingQuality = 'low';
-  g.drawImage(img, (cell % 5) * cr, Math.floor(cell / 5) * cr, cr, cr, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
+  ghostStride+=Math.abs(gh.vx)*.001;
+  g.save();g.globalAlpha=.36;
+  pilgrim(g,ghostFace,gh,t,ghostStride,Math.abs(gh.vy)>80,Math.abs(gh.vx)>40,null,cx,feet,'#bfe9ff',true);
   g.restore();
 }
 
@@ -980,10 +589,46 @@ function drawRacers(g, race, alpha, t, dt, top, bot) {
   }
   g.globalAlpha = 1;
   for (const r of race.racers) {
+    if(r.out)continue;
     const y = r.p.y;
     if (y < top - 60 || y > bot + 60) continue;
     drawRival(g, r, alpha, t, dt);
   }
+}
+
+// Normalized fracture paths in the sandstone artwork, from rim to base.
+const seams=[[-.03,-.03,-.03,-.03,-.03,-.03],
+  [.21,.22,.24,.22,.25,.25],[.46,.50,.48,.46,.49,.46],
+  [.80,.79,.77,.78,.75,.75],[1.03,1.03,1.03,1.03,1.03,1.03]];
+function drawSand(g,q,s,x,y,t){
+  g.save();
+  g.translate(x,y);
+  const w=q.w,h=w*.29;
+  const paint=()=>g.drawImage(s.c,-ISLE_PAD_X,-ISLE_PAD_TOP,s.w,s.h);
+  const fall=q.fall||0;
+  if(!q.gone)paint();
+  else for(let i=0;i<4;i++){
+    const center=(seams[i][0]+seams[i+1][0])*w/2;
+    g.save();
+    g.translate(center+(i-1.5)*fall*78,fall*[95,-18,59,125][i]);
+    g.rotate(fall*[-2.3,.9,-1.6,2.1][i]);g.translate(-center,0);
+    g.beginPath();
+    for(let j=0;j<6;j++)g.lineTo(seams[i][j]*w,h*(j*.24-.15));
+    for(let j=5;j>=0;j--)g.lineTo(seams[i+1][j]*w,h*(j*.24-.15));
+    g.closePath();g.clip();paint();g.restore();
+  }
+  // Sand streams strengthen under load and scatter once the ledge breaks.
+  const alpha=g.globalAlpha,load=Math.min(1,q.timer/.65);
+  for(let j=0;j<6+Math.floor(load*30);j++){
+    const u=(t*1.8+j*.618+q.x*.02)%1;
+    const site=[.14,.62,.92,.22,.48,.78][j%6];
+    const dx=Math.sin(j*37)*(2+u*load*9+fall*85);
+    const size=1+(j%4)*.46*load;
+    g.globalAlpha=alpha*(1-u)*(.65+.35*load);
+    g.fillStyle=['#ffe198','#bb662a','#f8b33d'][j%3];
+    g.fillRect(w*site+dx,h*.24+u*u*(35+load*52),size,size*1.6);
+  }
+  g.restore();
 }
 
 export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race = null) {
@@ -999,47 +644,11 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
 
   g.setTransform(1, 0, 0, 1, 0, 0);
   const zf = zoneAt(camY + view.h / 2);
-  const z0 = Math.min(2, Math.floor(zf));
-  const mix = zf - z0;
-  g.drawImage(skies[z0], 0, 0, canvas.width, canvas.height);
-  if (mix > 0.01 && z0 < 2) {
-    g.globalAlpha = mix;
-    g.drawImage(skies[z0 + 1], 0, 0, canvas.width, canvas.height);
-    g.globalAlpha = 1;
-  }
+
   const zi = Math.round(zf);
-  if (zf > 1.4) {
-    g.globalAlpha = Math.min(1, (zf - 1.4) * 2);
-    const side = 512 * k;
-    const off = ((-camY * 0.04 * k) % side + side) % side;
-    for (let x = 0; x < canvas.width; x += side) {
-      for (let y = off - side; y < canvas.height * 0.75; y += side) g.drawImage(stars.c, x, y);
-    }
-    g.globalAlpha = 1;
-  }
-  const sun = suns[zi];
-  const sunX = (view.w * 0.74 - (camX - 500) * 0.04 - sun.w / 2) * k;
-  const sunY = (view.h * (zi === 1 ? 0.62 : 0.24) - sun.h / 2) * k;
-  g.drawImage(sun.c, sunX, sunY, sun.w * k, sun.h * k);
-
-  // Distant isles and clouds, at a fraction of camera speed.
-  for (const s of scenery) {
-    const img = (s.cloud ? clouds : far)[zi][s.v];
-    const sx = s.x - camX * s.depth;
-    let sy = s.y * s.depth - camY * s.depth + view.h * 0.3;
-    // In the endless climb the backdrop repeats so it never runs out.
-    if (endlessView) {
-      const period = 9900 * s.depth;
-      sy = ((((sy + 400) % period) + period) % period) - 400;
-    }
-    const sw = img.w * s.size;
-    const sh = img.h * s.size;
-    if (sy < -sh || sy > view.h || sx < -sw || sx > view.w) continue;
-    g.globalAlpha = s.cloud ? (zi === 2 ? 0.5 : 0.75) : s.depth > 0.3 ? 0.62 : 0.42;
-    g.drawImage(img.c, sx * k, sy * k, sw * k, sh * k);
-  }
-  g.globalAlpha = 1;
-
+  g.setTransform(k,0,0,k,0,0);
+  valley(g,view.w,view.h,t,camX,camY,zf);
+  skyLight(g,view.w,view.h,level.seed);
   g.setTransform(k, 0, 0, k, -camX * k, -camY * k);
   const top = camY - 120;
   const bot = camY + view.h + 120;
@@ -1054,42 +663,42 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     const s = windStrength(world, w, 0.5);
     const a = Math.abs(s);
     const dir = (w.force > 0 ? 1 : -1) * (s < 0 ? -1 : 1);
-    const n = 3 + Math.round(Math.min(1.8, a) * 20);
-    const speed = dir * (140 + a * 760);
-    g.fillStyle = `rgba(255,255,255,${(0.16 + Math.min(1, a) * 0.42).toFixed(2)})`;
-    for (let i = 0; i < n; i++) {
-      const lane = (i * 89) % w.h;
-      let x = (i * 137.5 + t * speed * (0.55 + (i % 5) * 0.14)) % w.w;
-      if (x < 0) x += w.w;
-      const len = 16 + a * 64 * (0.4 + ((i * 53) % 7) / 7);
-      const y = w.y + lane + Math.sin(t * 1.7 + i * 2.1) * 7 * a;
-      g.fillRect(w.x + x - (dir > 0 ? len : 0), y, len, 2);
+    if(a<.04)continue;
+    g.save();
+    g.beginPath();g.rect(w.x,w.y,w.w,w.h);g.clip();
+    g.globalAlpha=Math.min(.95,.25+a*.65);
+    for(let i=0;i<6;i++){
+      const u=(i*.317+t*(.19+.32*a))%1;
+      g.save();g.translate(w.x+(dir>0?u:1-u)*w.w,w.y+w.h*(i+.5)/6+Math.sin(t*3+i)*7);
+      g.scale(dir,1);
+      const len=50+85*a;
+      g.beginPath();g.moveTo(-len,6);g.bezierCurveTo(-len*.65,-10,-len*.3,11,0,0);
+      if(i%2===0){g.moveTo(-10,-3);g.lineTo(0,0);g.lineTo(-8,7)}
+      g.lineWidth=3;g.strokeStyle='#27608770';g.stroke();
+      g.lineWidth=1.6;g.strokeStyle='#fffef0';g.stroke();g.restore();
     }
-    if (a > 0.45) {
-      g.fillStyle = a > 1 ? 'rgba(214,232,150,0.8)' : 'rgba(255,248,226,0.7)';
-      const m = Math.round(a * 7);
-      for (let i = 0; i < m; i++) {
-        let x = (i * 211.3 + t * speed * (0.8 + (i % 3) * 0.2)) % w.w;
-        if (x < 0) x += w.w;
-        const y = w.y + ((i * 131) % w.h) + Math.sin(t * 5 + i * 1.3) * 14 * a;
-        g.fillRect(w.x + x, y, 3, 3);
-      }
-    }
+    g.restore();
   }
 
   for (const s of level.signs) {
     if (!showSigns) break;
     if (s.y < top || s.y > bot) continue;
-    g.font = 'bold 17px system-ui, sans-serif';
+    const dist = s.y - py;
+    if(dist < -165 || dist > 80) continue;
+    g.save();
+    g.globalAlpha=Math.min(1,(dist+165)/45,(80-dist)/50);
+    g.font = 'bold 17px Georgia';
     g.textAlign = 'center';
     let str = touchSigns && s.touch ? s.touch : s.text;
     if (tapSigns) str = tapWords(str);
     if (s.twFor !== str) { s.tw = g.measureText(str).width; s.twFor = str; }
     const tw = s.tw;
-    g.fillStyle = 'rgba(25,18,45,0.72)';
-    g.fillRect(s.x - tw / 2 - 12, s.y - 20, tw + 24, 30);
-    g.fillStyle = '#fff';
-    g.fillText(str, s.x, s.y);
+    const fade=g.createLinearGradient(s.x-tw/2-40,0,s.x+tw/2+40,0);
+    for(const [stop,c] of [[0,'#fff8db00'],[.14,'#fff8dbf0'],[.86,'#fff8dbf0'],[1,'#fff8db00']])fade.addColorStop(stop,c);
+    g.fillStyle=fade;
+    g.fillRect(s.x-tw/2-40,s.y-21,tw+80,31);
+    g.fillStyle='#224634';
+    g.fillText(str,s.x,s.y);g.restore();
   }
 
   // New endless isles are painted as soon as they exist, well above the screen.
@@ -1115,9 +724,11 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
       ox += Math.sin(q.timer * 90) * 2.5;
     }
     const s = sprites[i] || (sprites[i] = isleSprite(q, i, k));
-    g.drawImage(s.c, q.x - ISLE_PAD_X + ox, q.y - ISLE_PAD_TOP + oy, s.w, s.h);
+    if(q.kind==='crumble')drawSand(g,q,s,q.x+ox,q.y+oy,t);
+    else g.drawImage(s.c, q.x - ISLE_PAD_X + ox, q.y - ISLE_PAD_TOP + oy, s.w, s.h);
     g.globalAlpha = 1;
-    if (camps[i]) {
+    if(q.summit) crate(g,q.x+q.w/2,q.y);
+    else if (camps[i]) {
       g.drawImage(camps[i].c, q.x - 20, q.y - 240, camps[i].w, camps[i].h);
       campLife(g, q, t);
     }
@@ -1130,6 +741,7 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     g.drawImage(th.c, z.x - 8, z.y - 20, th.w, th.h);
   }
 
+  freight(g,world,t,top,bot);
   // Anchors.
   for (let i = 0; i < world.anchors.length; i++) {
     const a = world.anchors[i];
@@ -1143,6 +755,14 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     let x = a.x - (a.dx || 0) * (1 - alpha);
     y -= (a.dy || 0) * (1 - alpha);
     if (a.timer > 0 && !a.broken) x += Math.sin(a.timer * 80) * 2;
+    g.save();
+    g.translate(x,y);g.rotate(t*.8);
+    g.fillStyle='#fff4b4';
+    for(let j=0;j<4;j++){
+      g.rotate(Math.PI/2);
+      g.fillRect(19+Math.sin(t*3),-1,4,2);
+    }
+    g.restore();
     g.drawImage(ring.c, x - 28, y - 28, 56, 56);
     if (a.kind !== 'ring') {
       g.fillStyle = a.kind === 'break' ? '#ff7a59' : '#b9f2ff';
@@ -1228,8 +848,8 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     const sag = Math.max(0, p.len - d) * 0.5 * fly;
     const mx = (tipX + hx) / 2 + nx * ripple;
     const my = (tipY + hy) / 2 + sag + ny * ripple;
-    ropeStroke(g, hx, hy, tipX, tipY, mx, my);
-    hookTip(g, tipX, tipY, Math.atan2(tipY - my, tipX - mx) + Math.PI);
+    ropeStroke(g, hx, hy, tipX, tipY, mx, my,1,world.rig);
+    hookTip(g, tipX, tipY, Math.atan2(tipY - my, tipX - mx),1,1,world.rig);
     // Latch: a ring of light and a few sparks where the hook bites.
     if (landed > 0 && landed < 0.32) {
       const u = landed / 0.32;
@@ -1249,7 +869,7 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
       g.stroke();
     }
   } else if (pose) {
-    drawRetract(g, retract, pose, hx, hy, p.face, t, dt);
+    drawRetract(g, retract, pose, hx, hy, p.face, t, dt,world.rig);
   }
 
   for (const q of particles) {
@@ -1260,30 +880,12 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     q.y += q.vy * dt;
     g.globalAlpha = Math.max(0, Math.min(1, (q.life / q.max) * 1.6));
     g.fillStyle = q.color;
-    g.fillRect(q.x - q.size / 2, q.y - q.size / 2, q.size, q.size);
+    g.beginPath();g.ellipse(q.x,q.y,q.size*.32,q.size*.85,t*4+q.x,0,TAU);g.fill();
   }
   g.globalAlpha = 1;
 
   const storm = world.storm;
-  if (storm.active && storm.y < bot) {
-    const off = (t * 34) % 512;
-    for (let x = Math.floor((camX - 512) / 512) * 512 + off; x < camX + view.w + 40; x += 512) {
-      g.drawImage(stormTile.c, x, storm.y - 40, 513, 150);
-    }
-    g.fillStyle = '#2d2750';
-    g.fillRect(camX - 20, storm.y + 108, view.w + 40, Math.max(0, bot - storm.y));
-    if ((t % 3.7) < 0.09) {
-      g.strokeStyle = '#fff6c2';
-      g.lineWidth = 3;
-      const bx = camX + ((Math.floor(t / 3.7) * 389) % view.w);
-      g.beginPath();
-      g.moveTo(bx, storm.y + 30);
-      g.lineTo(bx - 18, storm.y + 75);
-      g.lineTo(bx + 6, storm.y + 80);
-      g.lineTo(bx - 14, storm.y + 140);
-      g.stroke();
-    }
-  }
+  if(storm.active && storm.y < camY+view.h+210)stormFront(g,camX,storm.y,view.w,camY+view.h,t,Math.max(0,Math.min(1,1-(storm.y-py)/600)));
   g.setTransform(k, 0, 0, k, 0, 0);
   weather(g, zi, t, dt);
   g.setTransform(1, 0, 0, 1, 0, 0);
@@ -1297,8 +899,15 @@ export function updateCamera(world, alpha, dt, snap) {
   else if (py < focusY - 125) focusY = py + 125;
   else if (py > focusY) focusY = py;
   // Look upward: the climber sits in the lower part of the screen.
-  let tx = px + CFG.w / 2 - view.w / 2 + p.vx * 0.14;
-  const ty = focusY - view.h * 0.6 + Math.max(0, Math.min(150, (p.vy - 350) * 0.3));
+  // Filter abrupt direction changes from the rope and moving platforms.
+  const lead = 60*Math.tanh(p.vx/400);
+  leadX = snap ? lead : leadX + (lead-leadX)*(1-Math.exp(-12*dt));
+  let tx = px + CFG.w / 2 - view.w / 2 + leadX;
+  // Ease the camera upward over the final approach so the crate clears the HUD.
+  const distance=focusY-view.top;
+  const u=endlessView?0:Math.max(0,Math.min(1,(700-distance)/270));
+  const reveal=Math.max(0,Math.min(125,560-view.h*.6))*u*u*(3-2*u);
+  const ty = focusY - view.h * 0.6 - reveal + Math.max(0, Math.min(150, (p.vy - 350) * 0.3));
   if (view.w >= WORLD_W + 120) tx = (WORLD_W - view.w) / 2;
   else tx = Math.max(-60, Math.min(WORLD_W + 60 - view.w, tx));
   if (snap) { view.camX = tx; view.camY = ty; return; }

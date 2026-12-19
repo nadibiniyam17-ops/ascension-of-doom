@@ -101,7 +101,7 @@ export function respawn(world, camp) {
 }
 
 export function rangeOf(world) {
-  return world.cfg.ropeRange * (world.player.surgeT > 0 ? 1.5 : 1);
+  return world.cfg.ropeRange * (world.rig===0 ? 1.24 : 1) * (world.player.surgeT > 0 ? 1.5 : 1);
 }
 
 export function pickTarget(world, input) {
@@ -365,7 +365,7 @@ export function step(world, input, dt = STEP) {
     if (p.x + CFG.w < w.x || p.x > w.x + w.w || p.y + CFG.h < w.y || p.y > w.y + w.h) continue;
     const s = windStrength(world, w);
     if (s === 0) continue;
-    const push = w.force * s * WIND_GAIN;
+    const push = w.force * s * WIND_GAIN * (world.rig===2 && p.rope>=0 ? .18 : 1);
     p.vx += push * dt * (p.ground >= 0 ? 0.55 : 1);
     if (p.ground >= 0) p.x += push * 0.05 * dt;
   }
@@ -428,7 +428,7 @@ export function step(world, input, dt = STEP) {
     const reeling = input.up && !stunned;
     // The winch spins up instead of starting at full speed.
     p.reelT = reeling ? Math.min(1, p.reelT + dt * 4) : 0;
-    const reelSpeed = C.reel * (0.65 + 0.55 * p.reelT);
+    const reelSpeed = C.reel * (world.rig===1 ? 1.55 : 1) * (0.65 + 0.55 * p.reelT);
     if (reeling) p.len = Math.max(C.ropeMin, p.len - reelSpeed * dt);
     if (input.down) p.len = Math.min(rangeOf(world), p.len + C.reel * dt);
     const dx = p.x + CFG.w / 2 - a.x;
@@ -499,8 +499,8 @@ function finishStep(world, dt) {
     if (storm.grace > 0) storm.grace -= dt;
     else {
       let rate = (world.hard ? 30 : 20) + world.checkpoint * (world.hard ? 8 : 6);
-      // In a race the storm is on from the start, but it crawls until the first camp.
-      if (world.stormAlways && world.checkpoint === 0) rate = 11;
+      // Circuit rivals sample the same storm as the courier.
+      if (world.raceRate) rate = world.raceRate;
       if (world.endless) {
         // The storm speeds up with every metre climbed, until it outpaces anyone.
         world.peak = Math.min(world.peak, p.y);
@@ -509,11 +509,18 @@ function finishStep(world, dt) {
       storm.y -= rate * C.stormMul * dt;
     }
     // Never let it trail so far behind that it stops mattering.
-    if (storm.y > p.y + 760) storm.y = p.y + 760;
+    if (!world.raceRate && storm.y > p.y + 760) storm.y = p.y + 760;
   }
   const camp = world.platforms[world.camps[world.checkpoint]];
   const caught = storm.active && p.y + CFG.h * 0.5 > storm.y;
-  if (world.endless) {
+  if(world.raceRate){
+    if(!caught&&!world.finished&&world.saves>0&&storm.y-p.y<65){
+      world.saves--;storm.y+=360;world.events.push('windsave');
+    }
+    if(caught&&!world.finished){
+      world.finished=true;world.events.push('eliminated');
+    }
+  }else if (world.endless) {
     // Endless: the storm ends the run, there is no camp to fall back to.
     if (!world.finished && caught) {
       world.finished = true;

@@ -83,7 +83,7 @@ export function drive(w, route, d, inp) {
   d.t += STEP;
   if (p.ground === to) {
     // Landed. Brake until it stands still, so a slippery isle does not carry it over the edge.
-    if (Math.abs(p.vx) < 25) return 1;
+    if (Math.abs(p.vx) < 105) return 1;
     if (p.vx > 0) inp.left = true; else inp.right = true;
     return 0;
   }
@@ -93,6 +93,12 @@ export function drive(w, route, d, inp) {
   const tx = B.x + B.w / 2 + style.land;
   const steer = () => { if (cx < tx - 8) inp.right = true; else if (cx > tx + 8) inp.left = true; };
 
+  // A clear run-up can carry momentum into the jump. The planner tests
+  // this against the same hazards and winds before committing to it.
+  if (d.phase === 0 && style.running && !rings.length) {
+    d.phase = 2;
+    d.tGo = d.t;
+  }
   if (d.phase === 0) {
     // Walk to where the step starts, and stand still there. Thorns on the isle are walked around, not over.
     const first = rings.length ? w.anchors[rings[0]] : null;
@@ -217,18 +223,15 @@ export class Racer {
     this.stepN = 0;
     this.attempts = 0;
     this.cursor = 0;
-    this.slip = false;
     this.holdX = null;
     this.stable = 0;           // ticks in a row on solid ground
     this.air = 0;              // ticks in a row in the air while waiting
     this.failsAt = new Map();  // how often each step has gone wrong
     this.avoid = new Map();    // landing spots that left no way on, by the step that led there
-    this.found = [];
-    // How the rival plays: how many good ways it compares, how long it dithers, how often it slips.
+    // How the rival plays: how many sound routes it compares and how long it takes to decide.
     const sk = persona.skill;
     this.compare = sk >= 0.85 ? 3 : sk >= 0.6 ? 2 : 1;
-    this.dither = persona.think ?? 1.4 - 1.3 * sk;
-    this.slop = Math.pow(1 - sk, 2) * 0.32;
+    this.dither = (persona.think ?? 1.4 - 1.3 * sk) * .065;
     this.order = new Map();
     this.sinceStep = 0;        // ticks since the rival last moved on to a new step
     this.lastStepN = 0;
@@ -254,7 +257,7 @@ export class Racer {
     const p = w.player;
     const inp = this.inp;
     resetInput(inp);
-    if (this.finished) { step(w, inp); return; }
+    if (this.out || this.finished) return;
 
     // A watchdog. Very rarely a rival can end up repeating something that goes nowhere. If it has
     // not moved on to a new step in a long while, count the step as failed twice and start it fresh,
@@ -271,13 +274,14 @@ export class Racer {
 
     if (this.mode === 'go') {
       const r = drive(w, this.route, this.d, inp);
+      if (r < 0) this.failsAt.set(this.stepN, 1 + (this.failsAt.get(this.stepN)||0));
       if (r) { this.mode = 'settle'; resetInput(inp); }
     }
     this.stable = p.ground >= 0 && p.rope < 0 ? this.stable + 1 : 0;
     // Standing around when the ground goes: it is no longer a planned stop.
     if ((this.mode === 'think' || this.mode === 'plan') && p.ground < 0) { if (++this.air > 10) { this.mode = 'settle'; this.air = 0; } } else this.air = 0;
     // A crumbling isle gives no time to be sure of the footing.
-    const need = p.ground >= 0 && w.platforms[p.ground].kind === 'crumble' ? 1 : 8;
+    const need = p.ground >= 0 && w.platforms[p.ground].kind === 'crumble' ? 1 : 2;
     if (this.mode === 'settle' && this.stable >= need && p.stun <= 0 && Math.abs(p.vx) < 25) {
       const n = this.fromStep.get(p.ground);
       if (n !== undefined) {
@@ -287,9 +291,8 @@ export class Racer {
         // ...nor under a rock that is about to fall.
         const cx = p.x + CFG.w / 2;
         const rocky = w.droppers.some((d) => Math.abs(d.x - cx) < 90 && d.y < p.y && p.y - d.y < 720);
-        this.think = g.kind === 'crumble' || rocky ? 0 : this.dither * (0.5 + this.rng());
+        this.think = g.kind === 'crumble' || rocky || (w.storm.active && w.storm.y - p.y < 210) ? 0 : this.dither * (0.5 + this.rng()) / (1 + (this.failsAt.get(n)||0));
         this.cursor = 0;
-        this.slip = n > 2 && this.rng() < this.slop;
         this.mode = 'think';
       }
     }
@@ -309,6 +312,7 @@ export class Racer {
     for (let i = 0; i < w.events.length; i++) {
       const ev = w.events[i];
       if (ev === 'summit') { this.finished = true; this.finishT = w.time; }
+      else if(ev==='eliminated'){this.out=true;this.mode='out';this.d=null;}
       else if (ev === 'caught') { this.falls++; this.failsAt.set(this.stepN, (this.failsAt.get(this.stepN) || 0) + 1); this.mode = 'settle'; this.stable = 0; }
     }
   }
@@ -321,33 +325,32 @@ export class Racer {
     const list = this.candidates(n);
     let best = null;
     let found = 0;
-    let flawed = null;
     let tried = 0;
     // A step that has already gone wrong is tried again with a different pick, so it cannot repeat for ever.
     const fails = this.failsAt.get(n) || 0;
     const want = this.compare + Math.min(4, fails * 2);
-    if (this.cursor === 0) this.found = [];
     // Past the first three waits there is little left worth trying: give up rather than stand there for seconds.
     const stop = Math.min(list.length, 3 * 240 + (list.length > 1440 ? 120 : 0));
     while (this.cursor < stop) {
       const [wait, style] = list[this.cursor++];
       const r = evaluate(this.world, this.route, n, wait, style);
       tried++;
-      if (r.ok && this.avoid.has(n) && this.avoid.get(n).some((ax) => Math.abs(ax - r.x) < 30)) continue;
+      const unsafe = this.avoid.get(n)?.some(ax=>Math.abs(ax-r.x)<30);
+      if (r.ok && unsafe && tried < 8 && performance.now() < deadline) continue;
       if (r.ok) {
-        const t = r.t + wait;
-        this.found.push({ wait, style, t });
-        if (!best || t < best.t) best = { wait, style, t };
+        // d.t includes the wait already. Prefer room to brake near an edge.
+        const b = this.world.platforms[this.route[n].to];
+        const margin = Math.min(r.x - b.x, b.x+b.w-r.x-CFG.w);
+        const t = r.t + (b.move ? 0 : Math.max(0,16-margin)*.016);
+        if (!best || t < best.t) best = {wait,style,t};
         if (++found >= want) break;
-      } else if (!flawed && !r.fell) flawed = { wait, style };
-      if (this.slip && flawed) { best = flawed; break; }
+      }
       if (tried >= 1 && performance.now() > deadline) break;
     }
-    if (best && fails > 0 && this.found.length > 1) best = this.found[Math.floor(this.rng() * this.found.length)];
     if (best) this.begin(best);
     else if (this.cursor >= stop) {
       // Nothing works from here: remember where the last step put us, and land somewhere else next time.
-      if (n > 0 && this.p.ground >= 0) this.avoid.set(n - 1, [...(this.avoid.get(n - 1) || []), this.p.x]);
+      if (n > 0 && this.p.ground >= 0) this.avoid.set(n - 1, [...(this.avoid.get(n - 1) || []).slice(-2), this.p.x]);
       this.begin({ wait: 0, style: STYLES[fails % STYLES.length] });
     }
   }
@@ -358,7 +361,7 @@ export class Racer {
     this.attempts++;
   }
 
-  // Wait-major order. Skilled climbers go through the styles in their usual order; the rest in their own.
+  // Probe running jumps or ring releases first, then search by wait time. Skilled climbers go through the styles in their usual order; the rest in their own.
   candidates(n) {
     let o = this.order.get(n);
     if (!o) {
@@ -375,6 +378,12 @@ export class Racer {
         for (const hopV of [620, 580, 540, 490]) for (const st of styles.filter((_, i) => i % 4 === 0)) styles.push({ ...st, hopV });
       }
       o = [];
+      if (!this.route[n].rings.length) {
+        for (const land of [0, -32, 32]) o.push([0,{...STYLES[0],land,running:true}]);
+      } else {
+        // Sample distinct releases before closely related timing variants.
+        for (const len of [3,40,110]) o.push([0,{...STYLES[0],len}]);
+      }
       for (const wait of WAITS) for (const style of styles) o.push([wait, style]);
       this.order.set(n, o);
     }

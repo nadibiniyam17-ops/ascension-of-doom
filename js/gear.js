@@ -44,13 +44,13 @@ export const SLOTS = [
     id: 'lantern', name: 'Lantern', icon: 'lantern', blurb: 'Holds the storm back.',
     core: [['stormMul', 'mul', -0.04, 'Storm speed', '%']],
     a: { name: 'Dawnlight', blurb: 'The storm crawls.', fx: [['stormMul', 'mul', -0.05, 'Storm speed', '%']] },
-    b: { name: 'Beacon', blurb: 'Camps burn longer, with a calm to rest in.', fx: [['campGrace', 'add', 2.5, 'Camp calm', 's'], ['stormMul', 'mul', -0.02, 'Storm speed', '%']] },
+    b: { name: 'Beacon', blurb: 'The storm holds back longer at the start.', fx: [['campGrace', 'add', 2.5, 'Starting calm', 's'], ['stormMul', 'mul', -0.02, 'Storm speed', '%']] },
   },
   {
     id: 'charm', name: 'Charm', icon: 'charm', blurb: 'Luck, and a pull on loose embers.',
     core: [['embers', 'add', 0.06, 'Ember haul', '%'], ['magnet', 'add', 10, 'Ember pull', 'px']],
     a: { name: 'Fortune', blurb: 'Every ember, every prize, a little more.', fx: [['embers', 'add', 0.1, 'Ember haul', '%'], ['prize', 'add', 0.04, 'Prize money', '%']] },
-    b: { name: 'Second Wind', blurb: 'The storm is thrown back instead of taking you.', fx: [['windSaves', 'save', 1, 'Second winds', '']] },
+    b: { name: 'Second Wind', blurb: 'Push the storm back when it draws close.', fx: [['windSaves', 'save', 1, 'Second winds', '']] },
   },
 ];
 

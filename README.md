@@ -14,3 +14,19 @@ Two quick checks run the real simulation in Node (18 or newer), no browser or pa
 
 - `node tools/checks/races.mjs` runs all eight circuit races to the end and makes sure the rivals finish.
 - `node tools/checks/courses.mjs` has a bot climb the solo course, the eight race courses and two long endless climbs.
+## Sky courier edition
+
+Run python -m http.server 8147 --bind 127.0.0.1 in this folder and open http://localhost:8147/.
+
+Choose Supply races for the eight helicopter parts. Finish in the top two and complete the vault to unlock the next race. Enter or click to leave a briefing. Select a rig while detached with 1 (Lance, 24% more reach), 2 (Winch, 55% faster reeling) or 3 (Anchor, 82% less crosswind force while tethered). The left bumper cycles rigs on a controller.
+
+Take water, copper and seed packs on the climb. Every three packs grant 15 extra health. At the summit, hold E for an automatic grapple or hold the left mouse button on any of ten rings. Release to coast and grapple again to switch. Use A/D to swing and hold F to fire homing bolts while suspended. For a 30-damage strike, swing quickly near the Keeper and press Space when its core turns blue. Dodge lightning columns and blade volleys, and stay above the electrified floor. Controller equivalents are X, left stick, Y and A. Esc pauses the summit fight. Enter opens the netted shipment after victory. Delivery pays 20 embers plus two per pack. Race timing ends on arrival. Circuit races have no checkpoints. The same storm eliminates you and your rivals. Losing a boss fight means rerunning the race. Solo climbs retain summit retries. Endless mode has no summit. Practice at http://localhost:8147/?keeper&duel .
+Use the left and right arrow keys before practice to cycle between the solo Keeper and eight circuit bosses. Direct practice links run from ?keeper=1 through ?keeper=8.
+
+Recover the airframe, landing skids, main rotor, turbine engine, gearbox, tail rotor, navigation unit and power cell. Install the final part and press Enter to leave the isles. Preview the departure without changing progress at http://localhost:8147/?flight .
+
+## Assets
+
+The large painted images are WebP (about 6 MB loaded in a full session, down from about 18 MB as PNG). The original PNGs, and five painted backdrops no code loads (aether, stratos, sky, docks, deck), are kept in ../game-assets-src. To change the art, edit the PNG there and re-encode it to WebP at the same name (quality about 0.82 for opaque backdrops, 0.96 for images with transparency).
+
+Press F3 or the backquote key in the game to show the frame rate and the slowest frames.

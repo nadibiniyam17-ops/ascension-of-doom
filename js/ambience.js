@@ -153,18 +153,24 @@ export function createAmbience(ac, dest, noiseBuf) {
   let target = { birds: 0, storm: 0, wind: 0 };
   let level = { storm: 0 };
   let thunderTimer = 6;
+  let setClock = 0;
 
   function tick(dt, now) {
     // Ease the storm bed toward where it should be.
     level.storm += (target.storm - level.storm) * Math.min(1, dt * 0.6);
     const s = level.storm;
-    const set = (param, v, tc = 0.4) => param.setTargetAtTime(v, now, tc);
-    set(rain.gain, 0.15 * s * s + 0.03 * s);
-    set(rainSoft.gain, 0.09 * s * s);
-    set(howl.gain, 0.12 * s);
-    set(gust.gain, 0.04 + 0.26 * s);
-    set(rumble.gain, 0.22 * s * s);
-    set(rainFilterBand.frequency, 2600 + 1400 * s, 1.5);
+    // The beds ease over 0.4 s or more, so they only need a fresh target 20 times a second.
+    setClock += dt;
+    if (setClock >= 0.05) {
+      setClock = 0;
+      const set = (param, v, tc = 0.4) => param.setTargetAtTime(v, now, tc);
+      set(rain.gain, 0.15 * s * s + 0.03 * s);
+      set(rainSoft.gain, 0.09 * s * s);
+      set(howl.gain, 0.12 * s);
+      set(gust.gain, 0.04 + 0.26 * s);
+      set(rumble.gain, 0.22 * s * s);
+      set(rainFilterBand.frequency, 2600 + 1400 * s, 1.5);
+    }
 
     // Birds sing in the daylight zones and fall silent as the weather turns.
     birdTimer -= dt;

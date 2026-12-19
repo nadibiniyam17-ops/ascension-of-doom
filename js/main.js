@@ -1,9 +1,14 @@
+import {departure} from './departure.js';
+import {routes} from './routes.js';
+import {stormReady} from './tempest.js';
+import * as V from './vault.js';
+import {inkReady,title,choice,paper,valley} from './ink.js';
 // Game shell: input, menus, HUD, saving, platform services and the frame loop.
 import { buildLevel } from './level.js';
 import { createEndless, BAND } from './endless.js';
 import { artReady } from './art.js';
 import { createWorld, respawn, step, windStrength, rangeOf, CFG, STEP } from './sim.js';
-import { view, heroReady, setTouchSigns, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
+import { view, setTouchSigns, initRender, buildSprites, setEndlessView, drawWorld, updateCamera, zoneAt, emit, resetScarf } from './render.js';
 import * as audio from './audio.js';
 import * as G from './gear.js';
 import { CIRCUIT, Race, PACES, prizeFor, sanitizeCircuit, FIELD } from './race.js';
@@ -55,6 +60,8 @@ save.endlessBest = Math.max(0, +save.endlessBest || 0);
   else { r.hard = false; if (!Array.isArray(r.record)) r.record = []; if (!Array.isArray(r.splits)) r.splits = []; }
 }
 save.circuit = sanitizeCircuit(save.circuit);
+// Credit completed vaults from saves made before the salvage campaign.
+save.parts=Number.isInteger(save.parts)?save.parts&255:CIRCUIT.reduce((mask,d,i)=>mask|(save.circuit.results[d.id]?.time?1<<i:0),0);
 if (!PACES.some((p) => p.id === save.pace)) save.pace = 'normal';
 function persist() {
   try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch { /* storage may be blocked */ }
@@ -66,6 +73,58 @@ let mode = 'title'; // title | circuit | garage | grid | play | pause | win | ov
 let page = 'main';  // title screen page: main | solo | settings
 let race = null;    // the race being run, if any
 let raceIndex = 0;
+let boss=null;
+function practiceKeeper(ready=true,seed=0){
+  race=null;
+  world=createWorld(normalLevel,false);
+  world.cargo=[];world.rig=0;
+  boss=V.encounter(world,CIRCUIT[seed-1]);
+  boss.practice=true;boss.ready=ready;
+  setMode('vault');
+}
+function action(){
+  if(mode==='brief'){setMode(race?'grid':'play');return}
+  if(mode!=='vault')return;
+  if(boss.ready){boss.ready=false;return}
+  if(boss.state==='fall')return;
+  if(boss.state==='leaving'){
+    if(boss.leave>=7.5){fadeFromScene();if(boss.practice)setMode('title');else finishRace()}
+    return;
+  }
+  if(boss.practice&&boss.seed===8&&boss.state==='crate'){launch();return}
+  if(boss.practice&&boss.state!=='fight'){
+    if(boss.state==='retry')practiceKeeper(false,boss.seed);
+    else setMode('title');
+    return;
+  }
+  if(boss.paused){boss.paused=false;return;}
+  if(boss.state==='retry'){fadeFromScene();if(race)startRace(raceIndex);else boss=V.encounter(world)}
+  else if(boss.state==='crate'){
+    boss.state='open';audio.sfx('shipment');
+    if(race)save.parts|=1<<raceIndex;
+    save.shipments=(save.shipments||0)+1;
+    save.embers+=20+boss.count*2;persist();
+  }else if(boss.state==='open'){
+    if(raceIndex===7&&race&&save.parts===255)launch();
+    else {fadeFromScene();if(race)finishRace();else win();}
+  }
+}
+let outgoing=null;
+function fadeFromScene(){
+  const image=document.createElement('canvas');
+  image.width=canvas.width;image.height=canvas.height;
+  image.getContext('2d').drawImage(canvas,0,0);
+  outgoing={image,t:0};
+}
+function launch(){
+  fadeFromScene();
+  boss.state='leaving';boss.leave=0;boss.vx=215;boss.vy=0;audio.sfx('shipment');
+}
+function switchRig(i){
+  if(world.player.rope>=0&&mode==='play'){say('Release the line to change hooks',1.2);return;}
+  world.rig=i;audio.sfx('rig',i);
+  say(V.rigs[i]+'  ·  '+V.traits[i],1.5);
+}
 let sum = null;     // how the last race ended
 let goT = 0;
 let countStep = -1;
@@ -82,7 +141,7 @@ let showStats = false;
 let runHeight = 0;
 let zoneName = -1;
 const ghostPos = { x: 0, y: 0, vx: 0, vy: 0 };
-const ZONE_NAMES = ['Morning Reef', 'Sunset Gardens', 'Storm Crown'];
+const ZONE_NAMES = ['The Lower Drift', 'The Jetstream', 'The High Vault'];
 
 // ---------- Sizing ----------
 const QUALITY = [1, 0.85, 0.72, 0.6];
@@ -134,6 +193,19 @@ window.addEventListener('keydown', (e) => {
   T.touch.on = false;   // a keyboard is in use: the on-screen buttons step aside
   if (e.repeat) return;
   keys.add(e.code);
+  if((mode==='play'||mode==='vault')&&/^Digit[123]$/.test(e.code)){switchRig(Number(e.code.at(-1))-1);return}
+  if(mode==='brief'||mode==='vault'){
+    if(mode==='vault'&&boss.practice&&boss.ready&&['ArrowLeft','ArrowRight'].includes(e.code)){
+      practiceKeeper(true,(boss.seed+(e.code==='ArrowLeft'?8:1))%9);return;
+    }
+    if(e.code==='Enter'||(mode==='brief'&&e.code==='Space'))action();
+    else if(e.code==='Escape'){
+      if(mode==='brief'){if(race)openCircuit();else setMode('title')}
+      else if(boss.practice)setMode('title');
+      else boss.paused=!boss.paused;
+    }
+    return;
+  }
   if (e.code === 'F3' || e.code === 'Backquote') { showStats = !showStats; return; }
   if (e.code === 'KeyM') { toggleSound(); return; }
   if (mode === 'play') {
@@ -165,6 +237,7 @@ window.addEventListener('gamepaddisconnected', () => { if (mode === 'play') setM
 window.addEventListener('blur', () => {
   keys.clear();
   mouse.down = false;
+  if(mode==='vault'&&boss.state==='fight'&&!boss.ready)boss.paused=true;
   if (mode === 'play') setMode('pause');
 });
 document.addEventListener('visibilitychange', () => {
@@ -229,6 +302,18 @@ canvas.addEventListener('pointerdown', (e) => {
     hookEdge = true;
     return;
   }
+  if(mode==='brief'||mode==='vault'){
+    if(mode==='vault'&&boss.state==='fight'&&!boss.paused&&!boss.ready){
+      if(e.pointerType==='touch'){
+        const button=T.buttonAt(T.combat(view),mouse.x,mouse.y);
+        if(button){T.touch.fingers.set(e.pointerId,button.id);return}
+        T.touch.fingers.set(e.pointerId,'aim');
+      }
+      mouse.down=true;
+    }
+    else action();
+    return;
+  }
   if (mode === 'play') {
     mouse.down = true;
     hookEdge = true;
@@ -272,6 +357,12 @@ function pollPad() {
   const right = g.axes[0] > 0.35 || b(15);
   const up = g.axes[1] < -0.45 || b(12);
   const down = g.axes[1] > 0.45 || b(13);
+  if((mode==='play'||mode==='vault')&&b(4)&&!pad.cycle)switchRig(((world.rig||0)+1)%3);
+  pad.cycle=b(4);
+  if(mode==='brief'||mode==='vault'){
+    if(jump&&!pad.jump)action();
+    Object.assign(pad,{left,right,jump,hook,ability});return;
+  }
   if (mode === 'play') {
     if (jump && !pad.jump) jumpEdge = true;
     if (hook && !pad.hook) { hookEdge = true; mouse.used = false; }
@@ -310,7 +401,7 @@ function readInput() {
   input.hookHeld = mouse.down || any(HOOK) || pad.hook || th('hook');
   input.jumpPressed = jumpEdge;
   input.hookPressed = hookEdge;
-  if (save.lineTap) {
+  if (mode==='play'&&save.lineTap) {
     // Tap to toggle: one press throws the line and it stays on until the next press (or a leap off).
     const p = world.player;
     if (hookEdge) {
@@ -343,16 +434,17 @@ function menuItems() {
     if (page === 'reset') return [{ id: 'keep', label: 'Keep my progress' }, { id: 'erase', label: 'Yes, erase everything' }];
     if (page === 'settings') return [{ id: 'sound', label: sound }, { id: 'volume', label: `Volume: ${Math.round(save.volume * 100)}%` }, { id: 'music', label: `Music: ${save.music ? 'on' : 'off'}` }, { id: 'gfx', label: gfx }, { id: 'shake', label: shk }, { id: 'line', label: `Line: ${save.lineTap ? 'tap to toggle' : 'hold'}` }, { id: 'reset', label: 'Reset all progress' }, { id: 'back', label: 'Back' }];
     return [
-      { id: 'race', label: 'Race the Circuit' },
+      { id: 'race', label: 'Supply races' },
       { id: 'garage', label: 'Gear Workshop' },
       { id: 'solo', label: 'Solo climbs' },
       { id: 'settings', label: 'Settings' },
+      { id: 'practice', label: 'Vault Keeper practice' },
     ];
   }
   if (mode === 'pause') {
     return [
       { id: 'resume', label: 'Resume' },
-      { id: 'camp', label: world.endless || world.hard ? 'Restart climb' : T.touch.on ? 'Back to camp' : 'Back to camp (R)' },
+      ...(race?[]:[{ id: 'camp', label: world.endless || world.hard ? 'Restart climb' : 'Back to camp (R)' }]),
       { id: 'sound', label: sound },
       { id: 'gfx', label: gfx },
       { id: 'shake', label: shk },
@@ -388,9 +480,9 @@ function buttonRect(i, n) {
   const block = n * (bh + gap);
   // The pause list starts at a fixed spot under its heading, however many rows it has.
   const base = mode === 'title' ? view.h * 0.47 : mode === 'pause' ? view.h * 0.5 - 140 : view.h * 0.5 - block / 2 + 130;
-  // The title page keeps three lines of hints along the bottom, so its list stops higher.
-  const bottom = mode === 'title' ? 100 : 78;
-  return { x: view.w / 2 - BUTTON.w / 2, y: Math.min(base, view.h - block - bottom) + i * (bh + gap), w: BUTTON.w, h: bh };
+  // Reserve the controls band along the bottom.
+  const bottom = 78;
+  return { x: view.w * (mode==="title" ? .29 : .5) - BUTTON.w / 2, y: Math.min(base, view.h - block - bottom) + i * (bh + gap), w: BUTTON.w, h: bh };
 }
 const buttonTop = (i, n) => buttonRect(i, n).y;
 function hitButton() {
@@ -407,6 +499,7 @@ function choose(i) {
   if (!item) return;
   audio.sfx('ui');
   switch (item.id) {
+    case 'practice': practiceKeeper(); break;
     case 'race': openCircuit(); break;
     case 'garage': D.ui.from = mode === 'results' ? 'circuit' : 'title'; setMode('garage'); break;
     case 'solo': page = 'solo'; selected = 0; break;
@@ -418,7 +511,7 @@ function choose(i) {
       // Everything earned goes; how the game is set up (sound, graphics, shake) stays.
       const keep = { sound: save.sound, volume: save.volume, quality: save.quality, shake: save.shake, lineTap: save.lineTap, music: save.music };
       for (const k of Object.keys(save)) delete save[k];
-      Object.assign(save, { run: null, best: {}, ghost: {}, splits: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
+      Object.assign(save, { parts:0, run: null, best: {}, ghost: {}, splits: {}, height: 0, endlessBest: 0, embers: 0, gear: G.emptyGear(), relics: {}, relic: null, circuit: sanitizeCircuit(null), pace: 'normal' }, keep);
       for (const r of G.RELICS) save.relics[r.id] = 0;
       persist();
       page = 'main';
@@ -540,6 +633,8 @@ function startRun(hard, resume) {
     setEndlessView(false);
   }
   world = createWorld(level, hard);
+  V.stock(world,level.route,resume?.taken);
+  buildSprites(world,level);
   record = [];
   if (resume) {
     respawn(world, resume.camp);
@@ -557,7 +652,7 @@ function startRun(hard, resume) {
   buildSprites(world, level);
   resetScarf(world.player.x, world.player.y);
   updateCamera(world, 1, 0, true);
-  setMode('play');
+  setMode(resume?'play':'brief');
 }
 
 function startEndless() {
@@ -565,7 +660,7 @@ function startEndless() {
   const e = createEndless((Math.random() * 1e9) >>> 0);
   level = e.level;
   setEndlessView(true);
-  world = createWorld(level, false);
+  world = createWorld(level, false);world.rig=0;
   e.attach(world);
   record = [];
   newBest = false;
@@ -584,7 +679,7 @@ function startRace(i) {
   race = new Race(def, save, pace.mul);
   level = race.level;
   setEndlessView(false);
-  world = race.world;
+  world = race.world;V.stock(world,level.route);
   record = [];
   sum = null;
   newBest = false;
@@ -595,7 +690,7 @@ function startRace(i) {
   buildSprites(world, level);
   resetScarf(world.player.x, world.player.y);
   updateCamera(world, 1, 0, true);
-  setMode('grid');
+  setMode('brief');
 }
 
 function finishRace() {
@@ -655,6 +750,7 @@ function endlessOver() {
 }
 
 function toCamp() {
+  if(race)return;
   respawn(world, world.hard ? 0 : world.checkpoint);
   if (world.hard) { world.time = 0; record = []; recordNext = 0; splits = []; }
   resetScarf(world.player.x, world.player.y);
@@ -699,7 +795,7 @@ function handle(ev) {
   const p = world.player;
   const x = p.x + CFG.w / 2;
   const y = p.y + CFG.h;
-  audio.sfx(ev);
+  audio.sfx(ev,ev==='hook'?world.rig:undefined);
   switch (ev) {
     case 'ember': emit(x, p.y + 10, 5, '#ffcf6b', 120, -60, 3.5); break;
     case 'dash': emit(x - p.face * 14, p.y + 18, 16, '#d8f6ff', 240, 0, 4); break;
@@ -725,6 +821,7 @@ function handle(ev) {
     case 'crumble': emit(x, y + 10, 16, '#cfa877', 170, 900, 6); break;
     case 'snap': emit(x, p.y - 20, 14, '#ff9a70', 200, 800, 5); break;
     case 'hit': emit(x, p.y + 16, 16, '#ff6b8a', 250, 600, 5); shake = 9; break;
+    case 'eliminated': audio.sfx('caught');break;
     case 'caught':
       shake = 14;
       say(world.hard ? 'The storm took you. Back to the start.' : 'Back to camp. Try again!');
@@ -747,7 +844,7 @@ function handle(ev) {
         say(`${world.hard ? 'Camp passed' : 'Camp reached: progress saved'}   ${fmt(world.time)}${vs}`, 3.2);
       }
       if (!world.hard && !race) {
-        save.run = { camp: world.checkpoint, time: world.time, hard: false, record: record.slice(), splits: splits.slice() };
+        save.run = { taken: world.cargo?.filter(c=>c.taken).map(c=>c.id), camp: world.checkpoint, time: world.time, hard: false, record: record.slice(), splits: splits.slice() };
         persist();
       }
       if (!race) {
@@ -758,7 +855,13 @@ function handle(ev) {
       break;
     case 'over': endlessOver(); break;
     case 'summit':
-      if (race) { race.playerFinished(); finishRace(); } else win();
+      if(race)race.playerFinished();
+      boss=V.encounter(world,race?.def);
+      boss.entry=1;
+      boss.previous=document.createElement('canvas');
+      boss.previous.width=canvas.width;boss.previous.height=canvas.height;
+      boss.previous.getContext('2d').drawImage(canvas,0,0);
+      setMode('vault');
       break;
   }
 }
@@ -786,15 +889,17 @@ function win() {
 
 // ---------- Drawing UI (in view units) ----------
 const fmt = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-const FONT = 'system-ui, "Segoe UI", sans-serif';
+const FONT = 'Georgia, serif';
 
 function text(str, x, y, size, color = '#fff', align = 'center', shadow = true) {
-  ctx.font = `800 ${size}px ${FONT}`;
+  ctx.font = `bold ${size}px Georgia,serif`;
   ctx.textAlign = align;
-  if (shadow) {
-    ctx.fillStyle = 'rgba(20,12,40,0.65)';
-    ctx.fillText(str, x + 2, y + 3);
+  const tones={'#8ff0ff':'#196864','#7be0a6':'#196844','#f5bf56':'#8c431b','#fff':'#153f35','#ffd166':'#984619','#cdd3ff':'#365945','#ffe9b0':'#713c16','#fdf1cf':'#365945','#ffe27a':'#764120','#ffb4b4':'#a33923','#9dff9d':'#215736','#ff8f8f':'#ad361b'};
+  color=tones[color]||color;
+  if (shadow && !['circuit','garage','results'].includes(mode)) {
+    ctx.save();ctx.strokeStyle='#fffbeb';ctx.lineWidth=Math.max(3,size*.13);ctx.lineJoin='round';ctx.strokeText(str,x,y);ctx.restore();
   }
+
   ctx.fillStyle = color;
   ctx.fillText(str, x, y);
 }
@@ -804,9 +909,7 @@ function drawButtons() {
   items.forEach((item, i) => {
     const r = buttonRect(i, items.length);
     const on = i === selected;
-    ctx.fillStyle = on ? '#ffd166' : 'rgba(25,18,45,0.78)';
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    text(item.label, r.x + r.w / 2, r.y + r.h / 2 + 7, 19, on ? '#2b2140' : '#fff', 'center', false);
+    choice(ctx,r,item.label,on,world.clock);
   });
 }
 
@@ -825,6 +928,7 @@ function drawHud() {
     ctx.restore();
   }
   const h = height();
+  paper(ctx,10,10,race?224:166,world.storm.active?153:world.endless||save.best[world.hard?'hard':'normal']?102:76,18,'#fffbeaeb');
   text(`${h} m`, 24, 44, 32, '#fff', 'left');
   text(fmt(world.time), 24, 72, 19, '#fff', 'left');
   const best = save.best[world.hard ? 'hard' : 'normal'];
@@ -835,6 +939,12 @@ function drawHud() {
   if (world.storm.active) {
     const gap = Math.max(0, Math.round((world.storm.y - world.player.y - CFG.h) / 10));
     text(`storm ${gap} m below`, 24, 122, 16, gap < 18 ? '#ff8f8f' : '#cdd3ff', 'left');
+  }
+  if(!world.endless){
+    const y=race?200:100;
+    const summit=Math.round((world.platforms[world.camps[0]].y-level.top)/10);
+    paper(ctx,view.w-198,y-34,184,30,9,'#172e46');
+    text((race?routes[race.def.seed-1][0]:'Vault Keeper')+'  ·  '+summit+' m',view.w-106,y-14,14,'#fff4cd','center',false);
   }
   if (!world.endless && !race) {
     // Route bar.
@@ -868,8 +978,8 @@ function drawHud() {
       text(tip, view.w / 2, view.h - 172, 19, '#fdf1cf', 'center', false);
       ctx.globalAlpha = 1;
     }
-  } else if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race && race.relic ? 'Esc  pause     R  camp     Q  relic' : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
-  if (toastTime > 0) text(toast, view.w / 2, 52, 26, '#ffe9b0');
+  } else if (world.time < 12) text(world.endless ? 'Esc / P  pause     M  sound' : race ? 'Esc  pause     No checkpoints     '+(race.relic?'Q  relic':'M  sound') : 'Esc / P  pause     R  camp     M  sound', view.w / 2, view.h - 20, 15);
+  if (toastTime > 0) text(toast, view.w / 2, 70, 22, '#ffe9b0');
   if (race) {
     D.drawRaceHud(uiEnv(), race);
     if (goT > 0) {
@@ -883,23 +993,9 @@ function drawHud() {
 function drawOverlay() {
   const cx = view.w / 2;
   if (mode === 'title') {
-    ctx.fillStyle = 'rgba(20,14,44,0.28)';
-    ctx.fillRect(0, 0, view.w, view.h);
-    text('THE ASCENSION OF DOOM', cx, view.h * 0.2, 58, '#fff');
-    const sub = page === 'solo' ? 'Climb it alone. No rivals, no gear.'
-      : page === 'reset' ? 'Erase all embers, gear, race results and records? This cannot be undone.'
-        : 'Race the rivals to the summit. Outclimb the storm.';
-    text(sub, cx, view.h * 0.2 + 40, 21, page === 'reset' ? '#ffb4a2' : '#fdf1cf');
-    const wins = save.circuit.wins;
-    const bests = [save.best.normal && `best summit ${fmt(save.best.normal / 1000)}`, save.best.hard && `hard ${fmt(save.best.hard / 1000)}`, save.endlessBest && `endless ${save.endlessBest} m`].filter(Boolean);
-    const solo = bests.length ? bests.join('   ·   ') : save.height ? `highest climb ${save.height} m` : '';
-    const champion = CIRCUIT.every((d) => save.circuit.results[d.id] && save.circuit.results[d.id].won);
-    const best = page === 'main' ? `${save.embers} embers   ·   gear power ${G.power(save.gear, G.equippedRelic(save))}${wins ? `   ·   ${wins} win${wins === 1 ? '' : 's'}` : ''}${champion ? '   ·   ♛ circuit champion' : ''}` : solo ? solo[0].toUpperCase() + solo.slice(1) : '';
-    if (best) text(best, cx, view.h * 0.2 + 74, 17, '#ffd166');
+    title(ctx,view.w,view.h,world.clock,page==='solo'?'SOLO CLIMBS':page==='settings'?'SETTINGS':page==='reset'?'ERASE ALL PROGRESS?':'',
+      save.embers+' EMBERS   ·   GEAR POWER '+G.power(save.gear,G.equippedRelic(save)),T.touch.on,save.lineTap);
     drawButtons();
-    text(T.touch.on ? `Run ◀ ▶   JUMP   ${save.lineTap ? 'tap' : 'hold'} LINE or touch a ring   ▲ ▼ reel` : `Move A/D   Jump SPACE   Line: ${save.lineTap ? 'tap' : 'hold'} MOUSE or E   Reel W/S   Relic Q`, cx, view.h - 46, 17);
-    text('Fall short of an isle? Lean toward its edge to grab it and climb up.', cx, view.h - 70, 15, '#fdf1cf');
-    text(T.touch.on ? 'Tap a button to choose. Turn sideways for the best view.' : 'Gamepad supported. Enter selects.', cx, view.h - 22, 14, '#e6e2ff');
   } else if (mode === 'circuit') {
     D.drawCircuit(uiEnv());
   } else if (mode === 'garage') {
@@ -911,24 +1007,21 @@ function drawOverlay() {
     D.drawResults(uiEnv(), race, sum);
     drawButtons();
   } else if (mode === 'pause') {
-    ctx.fillStyle = 'rgba(15,10,35,0.62)';
+    ctx.fillStyle = '#fff6d9ba';
     ctx.fillRect(0, 0, view.w, view.h);
     text('PAUSED', cx, buttonTop(0, menuItems().length) - 30, 46);
     drawButtons();
   } else if (mode === 'over') {
-    ctx.fillStyle = 'rgba(15,10,35,0.55)';
+    ctx.fillStyle = '#fff6d9ba';
     ctx.fillRect(0, 0, view.w, view.h);
     text('THE STORM GOT YOU', cx, view.h * 0.26, 46, '#ffb4b4');
     text(`You climbed ${runHeight} m`, cx, view.h * 0.26 + 54, 30);
     text(newBest ? 'New best!' : `Best ${save.endlessBest || 0} m`, cx, view.h * 0.26 + 90, 19, '#fdf1cf');
     drawButtons();
   } else if (mode === 'win') {
-    // Only a light veil, so the fireworks over the summit show through.
-    ctx.fillStyle = 'rgba(15,10,35,0.22)';
+    ctx.fillStyle = '#fff6d9ba';
     ctx.fillRect(0, 0, view.w, view.h);
-    ctx.fillStyle = 'rgba(15,10,35,0.5)';
-    ctx.fillRect(0, view.h * 0.26 - 64, view.w, 166);
-    text('YOU REACHED THE SKYHEART', cx, view.h * 0.26, 44, '#ffe27a');
+    text('SHIPMENT DELIVERED', cx, view.h * 0.26, 44, '#ffe27a');
     text(`Time ${fmt(world.time)}${world.hard ? '  (hard)' : ''}`, cx, view.h * 0.26 + 52, 28);
     text(newBest ? 'New best! Your ghost will run with you next time.' : `Best ${fmt(save.best[world.hard ? 'hard' : 'normal'] / 1000)}`, cx, view.h * 0.26 + 88, 18, '#fdf1cf');
     drawButtons();
@@ -991,6 +1084,16 @@ function frame(now) {
 
   const frozen = hostPaused || document.hidden;
   let alpha = 1;
+  if(mode==='vault'&&!frozen&&!boss.paused&&boss.state==='leaving'){
+    const last=boss.leave;
+    boss.leave+=dt;
+    if(last<2&&boss.leave>=2)audio.sfx('gust');
+    if(last<6&&boss.leave>=6)audio.sfx('shipment');
+  }else if(mode==='vault'&&!frozen&&!boss.paused&&!boss.ready){
+    readInput();
+    const steps=Math.max(1,Math.ceil(dt/STEP));
+    for(let i=0;i<steps;i++)V.advance(boss,dt/steps,+input.right-input.left,input.jumpHeld,input.hookHeld,world.rig,keys.has('KeyF')||pad.ability||T.held('fire'),mouse.down?{x:mouse.x-view.w/2,y:mouse.y-view.h*.76}:null);
+  }
   if (mode === 'play' && !frozen) {
     acc += dt;
     while (acc >= STEP && mode === 'play') {
@@ -998,6 +1101,8 @@ function frame(now) {
       // Throwing the line with no ring in reach shows how far it would have gone.
       if (input.hookPressed && world.player.rope < 0 && world.target < 0) reachFlash = 0.45;
       step(world, input);
+      const item=V.collect(world);
+      if(item)say(item+' recovered',1.25);
       jumpEdge = hookEdge = abilityEdge = false;
       if (race) race.tick(world.events);
       for (let i = 0; i < world.events.length; i++) {
@@ -1082,7 +1187,7 @@ function frame(now) {
   audio.setWind(mode === 'play' ? wind : 0);
   const zone = Math.round(zoneAt(world.player.y));
   audio.setZone(zone);
-  audio.setStorm(mode === 'play' && world.storm.active ? Math.max(0, Math.min(1, 1 - (world.storm.y - world.player.y) / 700)) : 0);
+  audio.setStorm(mode==='vault'&&boss.state==='fight'&&!boss.paused&&!boss.ready ? .65:mode === 'play' && world.storm.active ? Math.max(0, Math.min(1, 1 - (world.storm.y - world.player.y) / 700)) : 0);
   // Name each new stretch of the mountain the first time it is reached. Falling back to a camp
   // lower down says nothing, so the camp message stays up.
   const reached = world.endless ? Math.floor(Math.max(0, -world.player.y) / BAND) * 3 + zone : zone;
@@ -1095,12 +1200,31 @@ function frame(now) {
   // On the title screen, push the climber below the menu.
   const lift = mode === 'title' ? view.h * 0.27 : 0;
   view.camY -= lift;
-  drawWorld(world, level, alpha, mode === 'pause' || frozen ? 0 : dt, ghostAt(world.time), mode === 'play' && save.shake ? shake : 0, mode === 'play', race);
+  if(!["title","garage","circuit","brief","vault"].includes(mode)) drawWorld(world, level, alpha, mode === 'pause' || frozen ? 0 : dt, ghostAt(world.time), mode === 'play' && save.shake ? shake : 0, mode === 'play', race);
   view.camY += lift;
   ctx.setTransform(view.k, 0, 0, view.k, 0, 0);
   if (race && (mode === 'play' || mode === 'pause')) D.drawFx(uiEnv(), race);
-  if (mode === 'play') drawHud();
+  if(mode==='garage'||mode==='circuit')valley(ctx,view.w,view.h,world.clock,0,0,mode==='garage'?1:0);
+  if(mode==='brief')V.briefing(ctx,view.w,view.h,world.clock,race);
+  else if(mode==='vault'){
+    if(boss.state==='leaving')departure(ctx,view.w,view.h,boss);
+    else V.arena(ctx,view.w,view.h,boss,world.rig,T.touch.on);
+    if(T.touch.on&&boss.state==='fight'&&!boss.ready&&!boss.paused)T.draw(ctx,T.combat(view),FONT);
+    if(boss.previous){
+      ctx.save();ctx.globalAlpha=Math.max(0,(boss.entry-.35)/.65);
+      ctx.drawImage(boss.previous,0,0,view.w,view.h);ctx.restore();
+      if(boss.entry<.35)boss.previous=null;
+    }
+    if(boss.paused)text('Paused   ·   Esc to resume',view.w/2,view.h/2,36);
+  }
+  else if (mode === 'play'){drawHud();V.counter(ctx,world,view.w);}
   else drawOverlay();
+  if(outgoing){
+    outgoing.t=Math.min(1,outgoing.t+dt/.64);
+    ctx.save();ctx.globalAlpha=1-outgoing.t*outgoing.t*(3-2*outgoing.t);
+    ctx.drawImage(outgoing.image,0,0,view.w,view.h);ctx.restore();
+    if(outgoing.t>=1)outgoing=null;
+  }
   if (showStats) drawStats();
   if (portrait) {
     if (mode === 'play') setMode('pause');
@@ -1193,8 +1317,13 @@ audio.setMuted(!save.sound);
 audio.setVolume(save.volume);
 audio.setMusic(save.music);
 // The Blender pictures load first (never longer than 4 s on a slow line), so the first frame is already final.
-Promise.race([Promise.all([artReady, heroReady]), new Promise((done) => setTimeout(done, 4000))]).then(() => {
+Promise.race([Promise.all([artReady, inkReady, stormReady,V.suppliesReady]), new Promise((done) => setTimeout(done, 4000))]).then(() => {
   resize();
+  const practice=new URLSearchParams(location.search).get('keeper');
+  if(practice!==null)practiceKeeper(true,/^[1-8]$/.test(practice)?Number(practice):0);
+  if(new URLSearchParams(location.search).has('flight')){
+    practiceKeeper(false,8);launch();
+  }
   requestAnimationFrame(frame);
   document.getElementById('boot')?.remove();
 });

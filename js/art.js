@@ -1,3 +1,4 @@
+import {island,sandLedge} from './ink.js';
 // Everything detailed is painted once here, into offscreen canvases.
 // Light comes from the upper left throughout.
 
@@ -454,6 +455,7 @@ export function isleSprite(q, idx, k) {
   return paint(w, h, k, (g) => {
     g.translate(ISLE_PAD_X, ISLE_PAD_TOP);
     if (q.kind === 'crumble') {
+      if(sandLedge(g,q.w)) return;
       const sand = ['#e0c090', '#bf9a70', '#96775a', '#6c5343'];
       (islesImg ? stoneBody : rockBody)(g, r, q.w, depth * 0.72, { ...z, soil: '#8a6b4c' }, sand, 0);
       // Loose slabs with gaps between them say "this will not hold".
@@ -475,6 +477,10 @@ export function isleSprite(q, idx, k) {
         g.lineTo(x + 6, 36);
         g.stroke();
       }
+      return;
+    }
+    if (q.kind !== "moss" && island(g,q.w,idx)) {
+      if(q.move)for(const x of [q.w*.25,q.w*.75])puff(g,x,19,7,'#fff2b8','#b87718');
       return;
     }
     const edge = (islesImg ? stoneBody : rockBody)(g, r, q.w, depth, z, z.rock);
@@ -852,30 +858,19 @@ export function campSprite(q, k) {
       return;
     }
     const x = q.w * 0.18;
-    if (propsImg) {
-      prop(g, 'tent', x - 55, -57.5); // sits on the grass, not above it
-    } else {
-      poly(g, [x - 40, 0, x - 2, -52, x + 40, 0], '#b84438');
-      poly(g, [x - 40, 0, x - 2, -52, x - 6, 0], '#ea6c50');
-      poly(g, [x - 13, 0, x - 3, -36, x + 9, 0], '#3a1a22');
-      poly(g, [x - 13, 0, x - 3, -36, x - 7, 0], '#ffb066');
-      g.strokeStyle = '#7a2a28';
-      g.lineWidth = 1.5;
-      g.beginPath();
-      g.moveTo(x - 2, -52);
-      g.lineTo(x - 24, 0);
-      g.moveTo(x - 2, -52);
-      g.lineTo(x + 24, 0);
-      g.stroke();
-      g.strokeStyle = '#e9d6b0';
-      g.lineWidth = 1;
-      g.beginPath();
-      g.moveTo(x - 2, -52);
-      g.lineTo(x - 52, 0);
-      g.moveTo(x - 2, -52);
-      g.lineTo(x + 52, 0);
-      g.stroke();
+    g.save();g.translate(x,0);
+    for(const [d,c] of [
+      ['M-48 0 Q-14 -22 0 -59 Q12 -27 44 0Z','#891e36'],
+      ['M-48 0 Q-14 -22 0 -59 L-15 0Z','#ca3941'],
+      ['M-19 0 Q-4 -21 0 -46 Q7 -16 20 0Z','#180f20'],
+      ['M0 -46 Q5 -13 12 0 H21Z','#ffae57'],
+      ['M-2 -53 L0 -74 L2 -53Z','#ffdb88'],
+      ['M0 -70 Q12 -76 26 -65 Q11 -68 0 -61Z','#ce2544']
+    ]){
+      const path=new Path2D(d);g.fillStyle=c;g.fill(path);
+      g.strokeStyle='#160f1f';g.lineWidth=1.5;g.stroke(path);
     }
+    g.restore();
     // Crates and a barrel.
     for (const [cx, cy, s] of [[x + 60, -18, 18], [x + 80, -14, 14], [x + 63, -32, 14]]) {
       g.fillStyle = '#9a6a3c';

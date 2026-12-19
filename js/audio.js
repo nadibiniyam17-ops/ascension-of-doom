@@ -158,13 +158,16 @@ export function suspend(v) {
 // How hard the wind blows right now, 0 to 1 and a bit. It sets both how loud and how high the howl is,
 // so a calm is quiet and low and a slam is loud and shrill.
 let windSet = -1;
+let windAt = -1;
 export function setWind(level) {
   if (!windGain) return;
   // Called every frame: only schedule a change when the wind has really moved, so the
   // automation list does not grow by sixty entries a second for as long as the game runs.
   if (Math.abs(level - windSet) < 0.02) return;
-  windSet = level;
   const t = ac.currentTime;
+  // The filter glides over 120 ms or more, so 20 updates a second sound the same and cost far less.
+  if (t - windAt < 0.05) return;
+  windAt = t;windSet = level;
   windGain.gain.setTargetAtTime(Math.pow(Math.min(1.4, level), 1.3) * 0.5, t, 0.12);
   if (windFilter) {
     windFilter.frequency.setTargetAtTime(380 + Math.min(1.4, level) * 1000, t, 0.15);
@@ -217,6 +220,27 @@ const CLIP_FOR = {
 
 export function sfx(name, arg) {
   if (!ac || ac.state !== 'running') return;
+  const now=ac.currentTime;
+  if(name==='lance'){
+    tone(sfxBus,'triangle',1250,270,.19,.18,now);burst(2200,.08,.12,'bandpass');return;
+  }
+  if(name==='hook'||name==='rig'){
+    const f=[740,990,430][arg??0]||740;
+    burst(2400,.085,.17,'bandpass');
+    tone(sfxBus,'triangle',f*.6,f,.09,.15,now);
+    tone(sfxBus,'sine',f*2.01,f*1.96,.32,.07,now+.04);
+    if(name==='hook')tone(sfxBus,'sine',f*.65,f*.4,.2,.13,now+.08);
+    return;
+  }
+  if(name==='supply'||name==='seal'||name==='shipment'){
+    const notes=name==='supply'?[660,990]:name==='seal'?[220,440,880]:[330,415,495,660,990];
+    notes.forEach((f,i)=>tone(sfxBus,'sine',f,f,.55,.14,now+i*.085));return;
+  }
+  if(name==='gust'||name==='warning'){
+    if(name==='gust')burst(640,.5,.42);
+    else for(let i=0;i<3;i++)tone(sfxBus,'triangle',220,330,.22,.16,now+i*.29);
+    return;
+  }
   if (clips) {
     if (name === 'step') {
       // Grass underfoot, or dirt where the ground is bare.
