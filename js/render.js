@@ -1,6 +1,6 @@
 // Canvas 2D drawing. Anything with gradients or many paths is drawn once into an
 // offscreen sprite; a frame is mostly drawImage and a handful of shapes.
-import { CFG, windStrength, WORLD_W } from './sim.js';
+import { CFG, CLIMB_KEYS, windStrength, WORLD_W } from './sim.js';
 import {
   ISLE_PAD_X, ISLE_PAD_TOP, ISLE_PAD_BOTTOM, rng,
   isleSprite, skySprite, sunSprite, starSprite, cloudSprite, farSprite,
@@ -31,12 +31,24 @@ let beam = null;
 let scenery = [];
 let zoneTops = [0, -2800, -5500];
 let builtFor = '';
+let builtLevel = null;
 
 export function initRender(c) {
   canvas = c;
   ctx = c.getContext('2d', { alpha: false });
   return ctx;
 }
+
+let touchSigns = false;
+let tapSigns = false;
+// With the line set to tap to toggle, the signs that say "hold" say "tap" instead.
+function tapWords(str) {
+  return str.replace('HOLD the mouse (or E)', 'TAP the mouse (or E)')
+    .replace('Touch a ring and HOLD (or hold LINE)', 'Touch a ring (or tap LINE)')
+    .replace('let go on the way up', 'tap again to let go on the way up');
+}
+// Tips are worded for the on-screen buttons while those are showing.
+export function setTouchSigns(on, tap = false) { touchSigns = on; tapSigns = tap; }
 
 let endlessView = false;
 export function setEndlessView(on) {
@@ -47,8 +59,11 @@ export function setEndlessView(on) {
 export function buildSprites(world, level) {
   const k = view.k;
   const key = k.toFixed(3);
-  if (key === builtFor) return;
+  // Isle pictures belong to one level: a race course and the solo climb share no shapes, so a new
+  // level always repaints them, even at the same screen size.
+  if (key === builtFor && level === builtLevel) return;
   builtFor = key;
+  builtLevel = level;
   // An endless world can hold thousands of isles; only paint those near the climber now.
   const py = world.player.y;
   sprites = world.platforms.map((q, i) => (endlessView && Math.abs(q.y - py) > 3000 ? null : isleSprite(q, i, k)));
@@ -96,7 +111,7 @@ export function zoneAt(y) {
   return z;
 }
 
-export const particles = Array.from({ length: 220 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 3, color: '#fff', g: 0 }));
+export const particles = Array.from({ length: 400 }, () => ({ x: 0, y: 0, vx: 0, vy: 0, life: 0, max: 1, size: 3, color: '#fff', g: 0 }));
 let pHead = 0;
 export function emit(x, y, n, color, speed, gravity = 500, size = 4, up = 0) {
   for (let i = 0; i < n; i++) {
@@ -125,7 +140,11 @@ export function resetScarf(x, y) {
 // 11 rope hang (no front arm), 12 the front arm on its own. See tools/blender/hero_sheet.py.
 const sheet = new Image();
 let sheetReady = false;
-sheet.onload = () => { sheetReady = true; };
+// The game waits for this (as for the other pictures), so the climber never pops from the stand-in drawing to the real one.
+export const heroReady = new Promise((done) => {
+  sheet.onload = () => { sheetReady = true; done(); };
+  sheet.onerror = () => done();
+});
 sheet.src = 'assets/hero-sheet.png';
 const CELL = 128;
 const HERO_S = 45.8 / CELL;      // game px per sheet px
@@ -133,9 +152,83 @@ const HERO_OX = 58.6;            // sheet px of the hero's centre line in a cell
 const HERO_OY = 115.7;           // sheet px of the soles in a cell
 const SHOULDER_X = 61.8;
 const SHOULDER_Y = 41.7;
+const ARM_LEN = 35 * HERO_S;     // shoulder to the middle of the glove, in game px
+const GLOVE = '#995e40';
+
+// The back arm is the front arm's picture in shadow, made once.
+let backArm = null;
+function backArmSheet() {
+  if (backArm || !sheetReady) return backArm;
+  const c = document.createElement('canvas');
+  c.width = CELL;
+  c.height = CELL;
+  const g = c.getContext('2d');
+  g.drawImage(sheet, 2 * CELL, 2 * CELL, CELL, CELL, 0, 0, CELL, CELL);
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = 'rgba(40,20,50,0.38)';
+  g.fillRect(0, 0, CELL, CELL);
+  backArm = c;
+  return c;
+}
+
+// One arm from the shoulder (sx, sy) to (tx, ty) in the hero's own frame, stretched a little if it
+// has to, so the glove lands exactly where it grips.
+function armTo(g, img, sx, sy, tx, ty, fromSheet) {
+  const dx = tx - sx;
+  const dy = ty - sy;
+  const k = Math.max(0.72, Math.min(1.55, Math.hypot(dx, dy) / ARM_LEN));
+  const sz = CELL * HERO_S;
+  g.save();
+  g.translate(sx, sy);
+  g.rotate(Math.atan2(dy, dx));
+  g.scale(k, 1);
+  if (fromSheet) g.drawImage(img, 2 * CELL, 2 * CELL, CELL, CELL, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
+  else g.drawImage(img, 0, 0, CELL, CELL, -SHOULDER_X * HERO_S, -SHOULDER_Y * HERO_S, sz, sz);
+  g.restore();
+}
+
+// A ledge climb, drawn from the hero sheet: hang from both hands on the lip, haul the chest up with
+// a strain in the shoulders, lean in and roll a knee over the edge, then stand. Called with the
+// canvas already moved to the climber's feet; `lip` is the edge being climbed, in world units.
+function drawClimber(g, cx, feet, f, u, lip, t) {
+  const [hang, haul, knee] = CLIMB_KEYS;
+  const sz = CELL * HERO_S;
+  const smooth = (a, b, v) => { const x = Math.max(0, Math.min(1, (v - a) / (b - a))); return x * x * (3 - 2 * x); };
+  // Lean toward the isle as the weight goes over the edge, and straighten up to stand.
+  const lean = f * (0.34 * smooth(haul - 0.1, knee, u) - 0.34 * smooth(knee + 0.04, 1, u));
+  // Effort: a small quiver while hauling, none while hanging still or standing.
+  const strain = u > hang && u < haul ? Math.sin(t * 19) * 0.45 * Math.sin(Math.PI * (u - hang) / (haul - hang)) : 0;
+  const cell = u < haul ? 11 : u < knee + 0.1 ? 9 : 8;
+  const handsOn = u < knee + 0.02;
+  const pivot = 13;   // the hips, above the feet
+  g.save();
+  g.translate(cx, feet + strain);
+  g.translate(0, -pivot);
+  g.rotate(lean);
+  g.translate(0, pivot);
+  g.scale(f, 1);
+  // The lip in the hero's own (turned, leaned) frame.
+  const wx = lip.x - cx;
+  const wy = lip.y - (feet + strain) + pivot;
+  const c = Math.cos(-lean);
+  const s = Math.sin(-lean);
+  const lx = (wx * c - wy * s) * f;
+  const ly = wx * s + wy * c - pivot;
+  const shx = (SHOULDER_X - HERO_OX) * HERO_S;
+  const shy = (SHOULDER_Y - HERO_OY) * HERO_S;
+  g.imageSmoothingQuality = 'high';
+  const back = backArmSheet();
+  // The far arm reaches a little further onto the isle, to the darker glove.
+  if (handsOn && back) armTo(g, back, shx - 2.2, shy + 0.8, lx + 3.5, ly + 0.5, false);
+  g.drawImage(sheet, (cell % 5) * CELL, Math.floor(cell / 5) * CELL, CELL, CELL, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
+  if (handsOn) armTo(g, sheet, shx, shy, lx, ly + 0.5, true);
+  g.restore();
+  return handsOn;
+}
 
 let squash = 0;
 let wasAir = false;
+let climbEnd = false;
 let stride = 0;
 
 function limb(g, x0, y0, x1, y1, x2, y2, width, color) {
@@ -148,13 +241,15 @@ function limb(g, x0, y0, x1, y1, x2, y2, width, color) {
   g.stroke();
 }
 
-function drawHero(g, x, y, p, t, dt, anchor, armOnly = false) {
+function drawHero(g, x, y, p, t, dt, anchor, armOnly = false, lip = null) {
   const cx = x + CFG.w / 2;
   const feet = y + CFG.h;
   const f = p.face;
   const air = p.ground < 0;
-  if (wasAir && !air) squash = 1;
-  wasAir = air;
+  // A climb ends standing, not landing, so it gets no squash.
+  if (wasAir && !air && !climbEnd) squash = 1;
+  wasAir = air && !p.climb;
+  climbEnd = false;
   squash = Math.max(0, squash - dt * 7);
   const running = !air && Math.abs(p.vx) > 30;
   if (running) stride += dt * Math.abs(p.vx) * 0.058;
@@ -190,17 +285,41 @@ function drawHero(g, x, y, p, t, dt, anchor, armOnly = false) {
   g.scale(1 + squash * 0.18, 1 - squash * 0.18);
   g.translate(-cx, -feet);
 
+  if (sheetReady && p.climb && lip) {
+    const gripping = drawClimber(g, cx, feet, f, p.climb.u, lip, t);
+    g.restore();
+    if (gripping) {
+      // The gloves over the grass of the lip, fingers curled onto it, so the grip reads at a glance.
+      // The far hand sits a little further in and a shade darker.
+      const inward = p.climb.inward;
+      g.strokeStyle = 'rgba(36,26,46,0.8)';
+      g.lineWidth = 0.9;
+      for (const [off, color] of [[4, '#7d4a32'], [0.5, GLOVE]]) {
+        g.fillStyle = color;
+        g.beginPath();
+        g.ellipse(lip.x + inward * off, lip.y + 0.6, 2.5, 1.8, 0, 0, TAU);
+        g.fill();
+        g.stroke();
+      }
+    }
+    scarfTail(g);
+    return;
+  }
+
   if (sheetReady) {
-    const cl = p.climb;
-    // The strain of the pull shows as a shudder; the knee swing and the stand use the leap and stand poses.
-    const bob = cl ? (cl.u > 0.2 && cl.u < 0.62 ? Math.sin(t * 55) * 0.9 : 0) : !air && !running ? Math.sin(t * 2.6) * 0.5 : 0;
+    const bob = !air && !running ? Math.sin(t * 2.6) * 0.5 : 0;
     let cell = 8;
-    if (cl && cl.u >= 0.66) cell = cl.u > 0.93 ? 8 : 9;
-    else if (anchor && !armOnly) cell = 11;
+    if (anchor && !armOnly) cell = 11;
     else if (air) cell = p.vy < 0 ? 9 : 10;
     else if (running) cell = Math.floor(((stride / TAU) % 1) * 8 + 8) % 8;
     g.save();
     g.translate(cx, feet + bob);
+    // Knocked about: a quick wobble about the waist while stunned.
+    if (p.stun > 0) {
+      g.translate(0, -16);
+      g.rotate(Math.sin(t * 34) * 0.22 * Math.min(1, p.stun * 3));
+      g.translate(0, 16);
+    }
     g.scale(f, 1);
     g.imageSmoothingQuality = 'high';
     const dx = -HERO_OX * HERO_S;
@@ -444,6 +563,7 @@ function flame(g, x, y, t, seed) {
 
 // The camera holds its height through ordinary hops and follows real climbs.
 let focusY = 0;
+let climbLatch = false;  // a climb was being drawn last frame
 let ropeSeen = -1;
 let ropeAge = 0;
 let lastAnchor = null;   // where the rope was last attached, for the reel-in
@@ -814,6 +934,36 @@ function drawRival(g, r, alpha, t, dt) {
   }
 }
 
+// Your best run, as a pale see-through climber in the pose its speed suggests.
+let ghostFace = 1;
+let ghostStride = 0;
+function drawGhost(g, gh, t) {
+  const cx = gh.x + CFG.w / 2;
+  const feet = gh.y + CFG.h;
+  if (Math.abs(gh.vx) > 20) ghostFace = gh.vx > 0 ? 1 : -1;
+  if (!sheetReady) {
+    g.globalAlpha = 0.35;
+    g.fillStyle = '#cfefff';
+    g.fillRect(gh.x + 3, gh.y + 11, 16, 23);
+    g.globalAlpha = 1;
+    return;
+  }
+  const img = tinted('#bfe9ff');
+  let cell = 8;
+  if (gh.vy < -80) cell = 9;
+  else if (gh.vy > 120) cell = 10;
+  else if (Math.abs(gh.vx) > 40) { ghostStride += Math.abs(gh.vx) * 0.001; cell = Math.floor(((ghostStride / TAU) % 1) * 8 + 8) % 8; }
+  const cr = img === sheet ? CELL : RIVAL_CELL;
+  const sz = CELL * HERO_S;
+  g.save();
+  g.globalAlpha = 0.38 + Math.sin(t * 3) * 0.05;
+  g.translate(cx, feet);
+  g.scale(ghostFace, 1);
+  g.imageSmoothingQuality = 'low';
+  g.drawImage(img, (cell % 5) * cr, Math.floor(cell / 5) * cr, cr, cr, -HERO_OX * HERO_S, -HERO_OY * HERO_S, sz, sz);
+  g.restore();
+}
+
 function drawRacers(g, race, alpha, t, dt, top, bot) {
   const img = emberSprite();
   for (let i = 0; i < race.embers.length; i++) {
@@ -932,12 +1082,14 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
     if (s.y < top || s.y > bot) continue;
     g.font = 'bold 17px system-ui, sans-serif';
     g.textAlign = 'center';
-    let tw = s.tw;
-    if (!tw) tw = s.tw = g.measureText(s.text).width;
+    let str = touchSigns && s.touch ? s.touch : s.text;
+    if (tapSigns) str = tapWords(str);
+    if (s.twFor !== str) { s.tw = g.measureText(str).width; s.twFor = str; }
+    const tw = s.tw;
     g.fillStyle = 'rgba(25,18,45,0.72)';
     g.fillRect(s.x - tw / 2 - 12, s.y - 20, tw + 24, 30);
     g.fillStyle = '#fff';
-    g.fillText(s.text, s.x, s.y);
+    g.fillText(str, s.x, s.y);
   }
 
   // New endless isles are painted as soon as they exist, well above the screen.
@@ -1031,25 +1183,18 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
   }
   for (const r of world.rocks) if (r.on) g.drawImage(rock.c, r.x - 20, r.y - 20, 40, 40);
 
-  if (ghost) {
-    g.globalAlpha = 0.35;
-    g.fillStyle = '#cfefff';
-    g.fillRect(ghost.x + 3, ghost.y + 11, 16, 23);
-    g.beginPath();
-    g.arc(ghost.x + 11, ghost.y + 7, 9, 0, TAU);
-    g.fill();
-    g.globalAlpha = 1;
-  }
+  if (ghost) drawGhost(g, ghost, t);
 
   if (race) drawRacers(g, race, alpha, t, dt, top, bot);
 
   const anchor = p.rope >= 0 ? world.anchors[p.rope] : null;
-  // Hanging from a ledge: the front arm reaches for the lip until the body has swung over it.
-  let grip = null;
-  if (p.climb && p.climb.u < 0.66) {
+  // Climbing a ledge: the hands go to the lip of the isle being climbed.
+  let lip = null;
+  if (p.climb) {
     const cq = world.platforms[p.climb.i];
-    grip = { x: p.climb.inward > 0 ? cq.x : cq.x + cq.w, y: cq.y };
-  }
+    lip = { x: (p.climb.inward > 0 ? cq.x + 2 : cq.x + cq.w - 2) - cq.dx * (1 - alpha), y: cq.y + 1 - cq.dy * (1 - alpha) };
+    climbLatch = true;
+  } else if (climbLatch) { climbLatch = false; climbEnd = true; }
   if (p.rope !== ropeSeen) {
     // A new line, or a line let go: the next frames throw it out or reel it back in.
     // A respawn or teleport drops the line far from the hand; only a real release is reeled in.
@@ -1067,17 +1212,7 @@ export function drawWorld(world, level, alpha, dt, ghost, shake, showSigns, race
   const pose = !anchor && retract ? retractPose(retract, hx, hy, dt) : null;
   if (!anchor && retract && !pose) retract = null;
   const armAt = pose && pose.u < 0.84 ? { x: pose.tx, y: pose.ty } : null;
-  if (p.safe <= 0 || p.stun <= 0 || Math.floor(t * 20) % 2) drawHero(g, px, py, p, t, dt, anchor || grip || armAt, !(anchor || grip));
-  if (grip && p.climb.u > 0.12) {
-    // The hand on the lip, over the grass, so the grip reads.
-    g.fillStyle = '#8a4f2c';
-    g.strokeStyle = '#241a2e';
-    g.lineWidth = 1.3;
-    g.beginPath();
-    g.arc(grip.x - p.climb.inward * 1.5, grip.y + 0.5, 3.4, 0, TAU);
-    g.fill();
-    g.stroke();
-  }
+  if (p.safe <= 0 || p.stun <= 0 || Math.floor(t * 20) % 2) drawHero(g, px, py, p, t, dt, anchor || armAt, !anchor, lip);
   if (anchor) {
     const d = Math.hypot(hx - anchor.x, hy - anchor.y);
     // Throw: the hook flies out fast, the line rippling behind it; on arrival it clinks home and the rope twangs taut.

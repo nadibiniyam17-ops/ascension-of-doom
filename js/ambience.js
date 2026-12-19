@@ -148,7 +148,6 @@ export function createAmbience(ac, dest, noiseBuf) {
   };
   const names = Object.keys(calls);
   let birdTimer = 0;
-  let birdBusy = 0;
 
   // ---- Control
   let target = { birds: 0, storm: 0, wind: 0 };
@@ -168,7 +167,6 @@ export function createAmbience(ac, dest, noiseBuf) {
     set(rainFilterBand.frequency, 2600 + 1400 * s, 1.5);
 
     // Birds sing in the daylight zones and fall silent as the weather turns.
-    birdBusy -= dt;
     birdTimer -= dt;
     if (target.birds > 0.05 && s < 0.35 && birdTimer <= 0) {
       const kind = names[Math.floor(Math.random() * names.length)];

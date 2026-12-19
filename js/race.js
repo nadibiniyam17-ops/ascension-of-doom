@@ -72,6 +72,7 @@ export const FIELD = 4;
 export const EMBER_R = 26;
 export const COUNTDOWN = 3.6;
 export const CLOSE_AFTER = 70;       // seconds after the first finisher, then the race is called
+export const RACE_LIMIT = 900;       // a race nobody can finish is called after this long
 
 export const PACES = [
   { id: 'relaxed', name: 'Relaxed', mul: 1.45 },
@@ -184,6 +185,10 @@ export class Race {
   start() {
     this.phase = 'run';
     this.clock = 0;
+    // The player's world kept time through the countdown (the scenery moves behind the grid).
+    // Every rival's world starts on the same beat, so moving isles, gusts and falling rock are
+    // where the player sees them, and a rival riding a moving isle is drawn standing on it.
+    for (const r of this.racers) r.world.clock = this.world.clock;
   }
 
   heightOf(world) {
@@ -230,6 +235,8 @@ export class Race {
         this.collected += gain;
         e.a = gain;
         events.push('ember');
+        // A little number floats up from where it was picked up.
+        this.fx.push({ kind: 'num', x: e.x, y: e.y - 8, text: `+${gain}`, gold: e.gold, t: 0.9 });
         continue;
       }
       for (const r of this.racers) {
@@ -251,6 +258,7 @@ export class Race {
     for (let i = this.fx.length - 1; i >= 0; i--) { this.fx[i].t -= STEP; if (this.fx[i].t <= 0) this.fx.splice(i, 1); }
 
     if (this.firstT !== null && this.clock - this.firstT > CLOSE_AFTER && !this.over()) this.call();
+    else if (this.clock > RACE_LIMIT && !this.over()) this.call();
   }
 
   // The rival with a Thunder Spike strikes you when it is behind and close.
@@ -284,7 +292,10 @@ export class Race {
     }
     if (!best || !lv || !best.shock(lv.dur)) {
       me.abilityCd = 0.8;           // nobody to hit: no penalty
-      this.world.events.push('nobolt');
+      // A fizzle, not a thunderclap: the strike's own sound and sparks are swapped for a dud.
+      const ev = this.world.events;
+      const at = ev.indexOf('bolt');
+      if (at >= 0) ev[at] = 'nobolt'; else ev.push('nobolt');
       return;
     }
     this.bolts++;

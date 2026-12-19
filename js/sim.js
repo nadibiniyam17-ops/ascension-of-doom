@@ -65,7 +65,7 @@ export function createWorld(level, hard = false, mods = null) {
     player: {
       x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0, face: 1,
       ground: -1, coyote: 0, buffer: 0, stun: 0, safe: 0, drop: 0,
-      rope: -1, len: 0, lastRope: -1, lastRopeT: 0, jumping: false,
+      rope: -1, len: 0, ropeAt: 0, lastRope: -1, lastRopeT: 0, jumping: false,
       hookT: 0, reelT: 0, abilityCd: 0, surgeT: 0,
       climb: null, climbCd: 0, leftId: -1, leftT: 0,
     },
@@ -293,13 +293,16 @@ export function step(world, input, dt = STEP) {
     const dx = p.x + CFG.w / 2 - a.x;
     const dy = p.y + CFG.h / 2 - a.y;
     p.rope = world.target;
+    p.ropeAt = world.clock;
     p.len = Math.max(C.ropeMin, Math.sqrt(dx * dx + dy * dy));
     p.jumping = false;
     if (p.ground >= 0) { p.vy = -240; p.ground = -1; p.coyote = 0; }
     world.events.push('hook');
   } else if (p.rope >= 0 && !input.hookHeld) {
     const speed = Math.sqrt(p.vx * p.vx + p.vy * p.vy);
-    if (p.vy < -150) {
+    // The fling bonus is for a real swing: a line thrown and dropped at once, again and again,
+    // would otherwise multiply the speed with every tap.
+    if (p.vy < -150 && world.clock - p.ropeAt > 0.15) {
       p.vx *= 1 + 0.12 * C.flingBoost;
       p.vy = p.vy * (1 + 0.08 * C.flingBoost) - 90 * C.flingBoost;
     }
@@ -537,6 +540,8 @@ function finishStep(world, dt) {
 const CLIMB_REACH = 14;   // how far from the lip the body may be
 const CLIMB_ABOVE = 16;   // the body's top may be this far above the lip...
 const CLIMB_BELOW = 8;    // ...or this far below it
+// When each part of a climb ends, as a share of it: hanging on the lip, the haul up, the knee over.
+export const CLIMB_KEYS = [0.18, 0.52, 0.76];
 
 function startClimb(world, input, dir) {
   const p = world.player;
@@ -583,21 +588,25 @@ function climbing(world, input, dt, stunned) {
   const p = world.player;
   const c = p.climb;
   const q = world.platforms[c.i];
-  if (!q || q.gone || stunned || input.down || input.hookPressed) {
+  // Pushing away from the wall while still hanging lets go, as does down or throwing the line.
+  const away = c.u < CLIMB_KEYS[1] && (c.inward > 0 ? input.left && !input.right : input.right && !input.left);
+  if (!q || q.gone || stunned || away || input.down || input.hookPressed) {
     p.climb = null;
     p.climbCd = 0.5;
     return false;
   }
   c.t += dt;
   const u = Math.min(1, c.t / world.cfg.climbT);
-  const hangX = c.inward > 0 ? q.x - CFG.w + 4 : q.x + q.w - 4;
+  // Hanging, the body is pressed to the rock face just under the lip.
+  const hangX = c.inward > 0 ? q.x - CFG.w + 7 : q.x + q.w - 7;
   const endX = c.inward > 0 ? q.x + 3 : q.x + q.w - CFG.w - 3;
-  // Grab, heave, swing a knee over, stand: each leg eases in and out so the effort shows.
+  // Catch the lip and drop onto straight arms, haul the chest up to it, roll a knee over the edge,
+  // stand. Each leg eases in and out so the effort shows; the renderer reads the same CLIMB_KEYS.
   const K = [
     [0, q.x + c.rx, q.y + c.ry],
-    [0.2, hangX, q.y - 2],
-    [0.62, hangX, q.y - 20],
-    [0.84, hangX + (endX - hangX) * 0.55, q.y - 29],
+    [CLIMB_KEYS[0], hangX, q.y + 11],
+    [CLIMB_KEYS[1], hangX, q.y - 14],
+    [CLIMB_KEYS[2], hangX + (endX - hangX) * 0.45, q.y - 27],
     [1, endX, q.y - CFG.h],
   ];
   let k = 1;

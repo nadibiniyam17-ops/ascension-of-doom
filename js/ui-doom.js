@@ -1,8 +1,7 @@
 // Screens and HUD for the race and the gear system: the circuit list, the gear workshop, the race
 // HUD, the countdown and the results. Drawing only; main.js owns the state and the rules.
 import * as G from './gear.js';
-import { CIRCUIT, PACES, PLACE_PRIZE, PLACE_NAMES, rivalGear, prizeFor } from './race.js';
-import { CFG } from './sim.js';
+import { CIRCUIT, PACES, PLACE_NAMES, CLOSE_AFTER, rivalGear, prizeFor } from './race.js';
 
 export const ui = {
   sel: 0,          // circuit: highlighted race
@@ -34,6 +33,13 @@ export function hit(x, y) {
 
 function region(x, y, w, h, kind, i) {
   ui.regions.push({ x, y, w, h, kind, i });
+}
+
+// A Back button in the top corner, so a mouse or a phone can leave the screen without a keyboard.
+function backButton(env, x, y) {
+  rect(env.ctx, x, y, 96, 34, '#3a3560');
+  env.text('◀ Back', x + 48, y + 23, 16, '#fff', 'center', false);
+  region(x, y, 96, 34, 'back', 0);
 }
 
 function rect(ctx, x, y, w, h, fill, r = 6) {
@@ -110,6 +116,11 @@ export function drawCircuit(env) {
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
   text('THE DOOM CIRCUIT', view.w / 2, y0 + 34, 38, GOLD);
+  backButton(env, x0, y0 + 10);
+  // Every race won: the circuit says so.
+  if (CIRCUIT.every((d) => save.circuit.results[d.id] && save.circuit.results[d.id].won)) {
+    text('♛ CHAMPION', x0 + 112, y0 + 33, 17, GOLD, 'left');
+  }
   const power = G.power(save.gear, G.equippedRelic(save));
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
   text(`gear power ${power}`, x0 + W, y0 + 44, 14, '#cdd3ff', 'right');
@@ -164,6 +175,11 @@ export function drawCircuit(env) {
     text(`${amt}`, dx + 30 + i * 96, y + 20, 15, GOLD, 'left', false);
   });
   y += 48;
+  const res = save.circuit.results[def.id];
+  if (res && res.time) {
+    text(`Your best: ${PLACE_NAMES[res.place - 1]}, ${fmtT(res.time)}`, dx + 20, y - 4, 15, res.won ? GOLD : '#fff', 'left', false);
+    y += 24;
+  }
   const need = def.power;
   const ok = power >= need - 15;
   text(`Recommended power ${need}`, dx + 20, y, 15, '#cdd3ff', 'left', false);
@@ -181,8 +197,16 @@ export function drawCircuit(env) {
   region(dx + 20, by, 200, 40, 'go', ui.sel);
   rect(ctx, dx + 236, by, dw - 256, 40, '#3a3560');
   text('Gear workshop (G)', dx + 236 + (dw - 256) / 2, by + 27, 17, '#fff', 'center', false);
+  // A gold dot when there is something you can afford in the workshop.
+  const cheapest = Math.min(...G.SLOTS.map((sl) => { const up = G.nextUpgrade(save.gear, sl.id); return up.maxed ? Infinity : up.cost; }));
+  if (save.embers >= cheapest) {
+    ctx.fillStyle = GOLD;
+    ctx.beginPath();
+    ctx.arc(dx + dw - 30, by + 10, 6, 0, Math.PI * 2);
+    ctx.fill();
+  }
   region(dx + 236, by, dw - 256, 40, 'garage', 0);
-  text('↑ ↓ choose    Enter race    G gear    ◀ ▶ rival pace    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
+  text(env.touch ? 'Tap a race to see it, and tap it again to race' : '↑ ↓ choose    Enter race    G gear    ◀ ▶ rival pace    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
   if (ui.msgT > 0) text(ui.msg, view.w / 2, y0 + H - 6, 17, '#ffd166');
 }
 
@@ -216,6 +240,7 @@ export function circuitClick(r, env) {
   }
   if (r.kind === 'go') return circuitKey('Enter', env);
   if (r.kind === 'garage') return { garage: true };
+  if (r.kind === 'back') return { back: true, sound: 'ui' };
   if (r.kind === 'pace') return circuitKey('ArrowRight', env);
   return null;
 }
@@ -235,6 +260,7 @@ export function drawGarage(env) {
   const x0 = (view.w - W) / 2;
   const y0 = Math.max(14, (view.h - H) / 2);
   text('GEAR WORKSHOP', view.w / 2, y0 + 34, 38, GOLD);
+  backButton(env, x0, y0 + 10);
   text(`${save.embers} embers`, x0 + W, y0 + 22, 18, GOLD, 'right');
   const relic = G.equippedRelic(save);
   text(`gear power ${G.power(save.gear, relic)}`, x0 + W, y0 + 44, 14, '#cdd3ff', 'right');
@@ -276,7 +302,7 @@ export function drawGarage(env) {
   if (row.slot) drawSlotDetail(env, row.slot, dx, ly, dw, dh);
   else drawRelics(env, dx, ly, dw, dh);
 
-  text('↑ ↓ piece    Enter upgrade    ◀ ▶ choose a path    R switch path (150)    E equip relic    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
+  text(env.touch ? 'Tap a piece to see it, then tap Upgrade' : '↑ ↓ piece    Enter upgrade    ◀ ▶ choose a path    R switch path (150)    E equip relic    Esc back', view.w / 2, y0 + H + 14, 14, '#cdd3ff');
   if (ui.msgT > 0) text(ui.msg, view.w / 2, y0 + H - 6, 17, '#ffd166');
 }
 
@@ -333,6 +359,13 @@ function drawSlotDetail(env, slot, dx, dy, dw, dh) {
   } else if (e.lv >= G.SPEC_LEVEL) {
     const p = slot[e.spec];
     text(`PATH: ${p.name.toUpperCase()}`, dx + 20, y, 12, '#8f8ab0', 'left', false);
+    // The other path is a click away too, not only on the R key.
+    const other = slot[e.spec === 'a' ? 'b' : 'a'].name;
+    const bw = 210;
+    const can = save.embers >= G.RESPEC_COST;
+    rect(ctx, dx + dw - 20 - bw, y - 20, bw, 28, can ? '#3a3560' : '#2a2640');
+    text(`Switch to ${other}  ${G.RESPEC_COST}`, dx + dw - 20 - bw / 2, y - 1, 13, can ? '#fff' : '#8f8ab0', 'center', false);
+    region(dx + dw - 20 - bw, y - 20, bw, 28, 'respec', 0);
     for (const line of wrap(ctx, `600 14px ${font}`, p.blurb, dw - 40)) { y += 18; text(line, dx + 20, y, 14, '#cdd3ff', 'left', false); }
     y += 12;
   }
@@ -466,14 +499,17 @@ export function garageClick(r, env) {
   if (r.kind === 'relic') { ui.relicSel = r.i; return { sound: 'ui' }; }
   if (r.kind === 'buy') return buy(env);
   if (r.kind === 'equip') return garageKey('KeyE', env);
+  if (r.kind === 'respec') return garageKey('KeyR', env);
+  if (r.kind === 'back') return { back: true, sound: 'ui' };
   return null;
 }
 
 // ---------- In a race ----------
+const CFG_HALF = 11;   // half a climber's width
 const fmtT = (s) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
 
-export function drawRaceHud(env, race, mode) {
-  const { ctx, view, text, save, font } = env;
+export function drawRaceHud(env, race) {
+  const { ctx, view, text } = env;
   const world = race.world;
   // Embers.
   ctx.fillStyle = '#ffb347';
@@ -488,6 +524,7 @@ export function drawRaceHud(env, race, mode) {
 
   // Standings.
   const rows = race.standings();
+  const summitM = (world.platforms[world.camps[0]].y - race.level.top) / 10;
   const x = view.w - 232;
   rect(ctx, x, 14, 218, 26 + rows.length * 25, 'rgba(25,18,45,0.62)');
   text('RACE', x + 12, 32, 12, '#8f8ab0', 'left', false);
@@ -505,15 +542,22 @@ export function drawRaceHud(env, race, mode) {
     let gap;
     if (r.finished) gap = fmtT(r.t);
     else if (i === 0) gap = '';
-    else gap = `-${Math.max(1, Math.round(lead.finished ? 99 : lead.height - r.height))} m`;
+    // Behind a climber still on the way: the gap to them. Behind a finisher: what is left to the summit.
+    else gap = `-${Math.max(1, Math.round((lead.finished ? summitM : lead.height) - r.height))} m`;
     text(gap, x + 208, y, 14, '#cdd3ff', 'right', false);
   });
+
+  // Once someone is up, the race closes after a while: count it down.
+  if (race.firstT !== null && !race.playerT) {
+    const left = Math.max(0, Math.ceil(CLOSE_AFTER - (race.clock - race.firstT)));
+    text(`Race closes in ${left}s`, x + 109, 26 + rows.length * 25 + 34, 15, left <= 15 ? '#ff8f8f' : '#ffe9b0', 'center', true);
+  }
 
   // Route bar with everyone on it.
   const total = world.platforms[world.camps[0]].y - race.level.top;
   const bx = view.w - 30;
-  const y0 = view.h - 60;
-  const len = view.h - 260;
+  const y0 = env.touch ? view.h - 220 : view.h - 60;
+  const len = y0 - 200;
   ctx.fillStyle = 'rgba(25,18,45,0.55)';
   ctx.fillRect(bx - 3, y0 - len, 6, len);
   for (let c = 1; c < world.camps.length; c++) {
@@ -530,21 +574,35 @@ export function drawRaceHud(env, race, mode) {
   for (const r of race.racers) mark(r.finished ? total / 10 : r.height(), r.persona.color, false);
   mark(race.heightOf(world), '#fff', true);
 
-  // Where the rivals are when they are off the screen.
+  // Where the rivals are when they are off the screen. Markers that would land on top of each other
+  // are nudged apart sideways, so every name stays readable.
   const screenH = view.h;
-  for (const r of race.racers) {
-    if (r.finished) continue;
-    const sy = r.p.y - view.camY;
-    if (sy > 40 && sy < screenH - 40) continue;
+  const placed = [];
+  const off = race.racers
+    .filter((r) => !r.finished)
+    .map((r) => ({ r, sy: r.p.y - view.camY, sx: r.p.x + CFG_HALF - view.camX }))
+    .filter((o) => o.sy <= 40 || o.sy >= screenH - 40)
+    .sort((a, b) => a.sx - b.sx);
+  for (const o of off) {
+    const { r, sy } = o;
     const up = sy <= 40;
-    const ay = up ? 74 : screenH - 74;
-    const ax = Math.max(270, Math.min(view.w - 270, r.p.x - view.camX));
+    const ay = up ? 74 : screenH - (env.touch ? 230 : 74);
+    // Metres from you, the same measure the standings use.
+    const d = Math.max(1, Math.round(Math.abs(world.player.y - r.p.y) / 10));
+    const label = `${r.persona.name} ${d} m`;
+    ctx.font = `800 12px ${env.font}`;
+    const lw = ctx.measureText(label).width;
+    let ax = Math.max(270, Math.min(view.w - 270, o.sx));
+    for (const q of placed) {
+      const gap = (q.w + lw) / 2 + 14;
+      if (q.up === up && Math.abs(q.x - ax) < gap) ax = q.x + gap;
+    }
+    placed.push({ x: ax, up, w: lw });
     ctx.fillStyle = r.persona.color;
     ctx.beginPath();
     if (up) { ctx.moveTo(ax, ay - 10); ctx.lineTo(ax - 10, ay + 7); ctx.lineTo(ax + 10, ay + 7); } else { ctx.moveTo(ax, ay + 10); ctx.lineTo(ax - 10, ay - 7); ctx.lineTo(ax + 10, ay - 7); }
     ctx.fill();
-    const d = Math.round(Math.abs(sy < 0 ? sy : sy - screenH) / 10);
-    text(`${r.persona.name} ${d} m`, ax, up ? ay + 24 : ay - 14, 12, r.persona.color, 'center', true);
+    text(label, ax, up ? ay + 24 : ay - 14, 12, r.persona.color, 'center', true);
   }
 
   // The relic.
@@ -555,8 +613,9 @@ export function drawRaceHud(env, race, mode) {
     const full = info.lv[relic.lv - 1].cd;
     const left = p.abilityCd;
     const ready = left <= 0;
+    // Bottom left, or under the ember count when the thumb buttons are there.
     const rx = 24;
-    const ry = view.h - 78;
+    const ry = env.touch ? 166 : view.h - 78;
     rect(ctx, rx, ry, 232, 54, 'rgba(25,18,45,0.68)');
     icon(ctx, 'relic', rx + 28, ry + 27, 30, ready ? '#ffb86b' : '#6e6a85');
     text(info.name, rx + 54, ry + 22, 15, ready ? '#fff' : '#a9a4c4', 'left', false);
@@ -564,7 +623,7 @@ export function drawRaceHud(env, race, mode) {
     ctx.fillRect(rx + 54, ry + 33, 160, 8);
     ctx.fillStyle = ready ? '#9dff9d' : GOLD;
     ctx.fillRect(rx + 54, ry + 33, 160 * (ready ? 1 : 1 - left / full), 8);
-    text(ready ? 'Q  ready' : `${left.toFixed(1)}s`, rx + 218, ry + 22, 13, ready ? '#9dff9d' : '#cdd3ff', 'right', false);
+    text(ready ? (env.touch ? 'ready' : 'Q  ready') : `${left.toFixed(1)}s`, rx + 218, ry + 22, 13, ready ? '#9dff9d' : '#cdd3ff', 'right', false);
     if (p.surgeT > 0) text(`reach ${p.surgeT.toFixed(1)}s`, rx + 54, ry - 6, 13, '#8ff0ff', 'left', true);
   }
 
@@ -574,13 +633,23 @@ export function drawRaceHud(env, race, mode) {
     text(f.text, view.w / 2, 168 + i * 24, 18, f.color);
   });
   ctx.globalAlpha = 1;
-  if (race.world.cfg.windSaves > 0 || race.world.saves > 0) text(`second wind x${race.world.saves}`, 24, view.h - 92 - (relic ? 40 : 0), 13, '#7be0a6', 'left', true);
+  if (race.world.cfg.windSaves > 0 || race.world.saves > 0) {
+    const wy = env.touch ? 166 + (relic ? 72 : 10) : view.h - 92 - (relic ? 40 : 0);
+    text(`second wind x${race.world.saves}`, 24, wy, 13, '#7be0a6', 'left', true);
+  }
 }
 
 // Lightning from one climber to another, drawn in screen units.
 export function drawFx(env, race) {
   const { ctx, view } = env;
   for (const f of race.fx) {
+    if (f.kind === 'num') {
+      const u = 1 - f.t / 0.9;
+      ctx.globalAlpha = Math.min(1, f.t * 3);
+      env.text(f.text, f.x - view.camX, f.y - view.camY - u * 34, f.gold ? 22 : 17, f.gold ? '#fff2a8' : '#ffd166');
+      ctx.globalAlpha = 1;
+      continue;
+    }
     if (f.kind !== 'bolt') continue;
     const a = Math.min(1, f.t / 0.2);
     const x0 = f.fx - view.camX;
@@ -628,7 +697,8 @@ export function drawResults(env, race, sum) {
   const W = 620;
   const x0 = cx - W / 2;
   const y0 = Math.max(16, view.h * 0.5 - 330);
-  ctx.fillStyle = 'rgba(12,8,30,0.7)';
+  // A lighter veil after a win, so the fireworks show around the panel.
+  ctx.fillStyle = sum.place === 1 && !race.dnf ? 'rgba(12,8,30,0.38)' : 'rgba(12,8,30,0.7)';
   ctx.fillRect(0, 0, view.w, view.h);
   rect(ctx, x0, y0, W, 470, PANEL);
   const head = race.dnf ? 'RACE CALLED' : sum.place === 1 ? 'YOU WON!' : `${PLACE_NAMES[sum.place - 1]} PLACE`;
@@ -657,8 +727,11 @@ export function drawResults(env, race, sum) {
   text('EARNED', x0 + 40, y, 15, GOLD, 'left', false);
   text(`${sum.prize + sum.embers} embers`, x0 + W - 40, y, 22, GOLD, 'right', false);
   y += 30;
-  if (sum.firstWin) text('First win on this course: purse x1.5', cx, y, 15, '#9dff9d');
-  else if (sum.unlocked) text(`New race unlocked: ${sum.unlocked}`, cx, y, 15, '#9dff9d');
-  if (sum.newBest) text('New best time!', cx, y + (sum.firstWin || sum.unlocked ? 22 : 0), 15, GOLD);
+  const notes = [];
+  if (sum.firstWin) notes.push(['First win on this course: purse x1.5', '#9dff9d']);
+  if (sum.unlocked) notes.push([`New race unlocked: ${sum.unlocked}`, '#9dff9d']);
+  if (sum.newBest) notes.push(['New best time!', GOLD]);
+  if (race.dnf) notes.push(['The race was called before you reached the summit.', '#ffb4a2']);
+  notes.forEach(([str, color], i) => text(str, cx, y + i * 22, 15, color));
   text(`${save.embers} embers to spend`, cx, y0 + 500, 15, '#cdd3ff');
 }

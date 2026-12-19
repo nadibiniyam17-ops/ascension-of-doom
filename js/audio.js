@@ -4,8 +4,8 @@ import { SFX_ATLAS } from './sfx-atlas.js';
 import { createPlayer } from './music.js';
 import { createAmbience } from './ambience.js';
 
-// The composed theme (music.js) is switched off for now but kept: set this to true to hear it again.
-const MUSIC = false;
+// The composed theme (music.js) is off unless it is switched on in Settings.
+let musicOn = false;
 let ac = null;
 let master = null;
 let sfxBus = null;
@@ -14,15 +14,12 @@ let windGain = null;
 let noise = null;
 let muted = false;
 let hostMuted = false;
-let zone = 0;
-let timer = 0;
 let player = null;
 let amb = null;
 let birdsTarget = 1;
 let zoneStorm = 0;
 let nearStorm = 0;
 let clips = null;
-let windGain2 = null;
 let windFilter = null;
 
 export function unlock() {
@@ -66,16 +63,14 @@ export function unlock() {
   lfo.start();
 
   apply();
-  if (MUSIC) {
-    player = createPlayer(ac, musicBus);
-    player.start(ac.currentTime);
-  }
+  musicBus.gain.value = musicOn ? 0.45 : 0;
+  if (musicOn) startMusic();
   amb = createAmbience(ac, sfxBus, noise);
   amb.set(birdsTarget, Math.max(zoneStorm, nearStorm));
   let last = ac.currentTime;
-  timer = setInterval(() => {
+  setInterval(() => {
     if (ac.state !== 'running') return;
-    if (player) player.tick();
+    if (player && musicOn) player.tick();
     const now = ac.currentTime;
     const s = amb.tick(Math.min(0.5, now - last), now);
     last = now;
@@ -118,14 +113,32 @@ function clip(name, gain = 1, rate = 1, jitter = 0.05, delay = 0) {
 }
 const pick = (...names) => names[Math.floor(Math.random() * names.length)];
 
+let volume = 1;
 function apply() {
-  if (master) master.gain.value = muted || hostMuted ? 0 : 0.8;
+  if (master) master.gain.value = muted || hostMuted ? 0 : 0.8 * volume;
 }
+function startMusic() {
+  if (!player) {
+    player = createPlayer(ac, musicBus);
+    player.setZone(zoneNow);
+  }
+  player.start(ac.currentTime);
+}
+// The theme on or off, from the settings. It fades rather than cutting off mid-note.
+export function setMusic(on) {
+  musicOn = !!on;
+  if (!ac) return;
+  musicBus.gain.setTargetAtTime(musicOn ? 0.45 : 0, ac.currentTime, 0.4);
+  if (musicOn) startMusic();
+}
+// 0 to 1, from the settings.
+export function setVolume(v) { volume = Math.max(0, Math.min(1, v)); apply(); }
 export function status() { return { state: ac ? ac.state : 'none', clips: clips ? Object.keys(clips).length : 0 }; }
 export function setMuted(v) { muted = v; apply(); }
 export function setHostMuted(v) { hostMuted = v; apply(); }
+let zoneNow = 0;
 export function setZone(z) {
-  zone = z;
+  zoneNow = z;
   player?.setZone(z);
   // Sunny zones have birds, the last one has the storm.
   birdsTarget = [1, 0.5, 0][Math.max(0, Math.min(2, Math.round(z)))];
@@ -144,8 +157,13 @@ export function suspend(v) {
 }
 // How hard the wind blows right now, 0 to 1 and a bit. It sets both how loud and how high the howl is,
 // so a calm is quiet and low and a slam is loud and shrill.
+let windSet = -1;
 export function setWind(level) {
   if (!windGain) return;
+  // Called every frame: only schedule a change when the wind has really moved, so the
+  // automation list does not grow by sixty entries a second for as long as the game runs.
+  if (Math.abs(level - windSet) < 0.02) return;
+  windSet = level;
   const t = ac.currentTime;
   windGain.gain.setTargetAtTime(Math.pow(Math.min(1.4, level), 1.3) * 0.5, t, 0.12);
   if (windFilter) {
@@ -253,6 +271,8 @@ export function sfx(name, arg) {
     case 'struck': burst(2600, 0.1, 0.7, 'bandpass'); tone(sfxBus, 'sawtooth', 300, 60, 0.4, 0.3); break;
     case 'windsave': [392, 523, 659, 784].forEach((f, i) => tone(sfxBus, 'triangle', f, f * 1.01, 0.5, 0.26, ac.currentTime + i * 0.07)); burst(500, 0.6, 0.5); break;
     case 'nobolt': tone(sfxBus, 'triangle', 300, 220, 0.12, 0.14); break;
+    // A far-off firework: a soft thump and a crackle.
+    case 'pop': burst(160 + Math.random() * 80, 0.22, 0.18); burst(3800, 0.35, 0.05, 'highpass'); break;
     case 'go': tone(sfxBus, 'square', 660, 990, 0.35, 0.22); tone(sfxBus, 'triangle', 330, 330, 0.5, 0.2); break;
     case 'count': tone(sfxBus, 'triangle', 440, 440, 0.16, 0.25); break;
     case 'camp':
