@@ -109,7 +109,9 @@ export function briefing(g,w,h,t,race,touch=false,tap=false){
   paper(g,-160,185,320,48,9,ink);
   label(g,touch?'Tap to depart':'Enter  /  Click to depart',0,216,19,'#fff4d1');g.restore();
 }
-const rings=[-1,1].flatMap(side=>[[105,-417],[285,-390],[416,-281],[322,-152],[163,-120]].map(([x,y])=>({x:x*side,y})));
+// Keep the original per-boss height offsets for the upper and side rings.
+const rings=[-1,1].flatMap(side=>[[105,-417],[285,-390],[416,-281]]
+  .map(([x,y],i)=>({x:x*side,y,phase:i*4+(side>0?20:0)})));
 const clamp=(v,l,r)=>Math.min(r,Math.max(l,v));
 const tau=Math.PI*2;
 const drift=b=>b.gx;
@@ -142,7 +144,7 @@ const distance=(b,x,y)=>Math.hypot(b.x-x,b.y-25-y);
 export function encounter(w,def){
   const count=w.cargo.filter(c=>c.taken).length,max=100+15*Math.floor(count/3);
   const seed=def?.seed||0,total=seed?75+seed*10:120;
-  const hooks=rings.map((a,i)=>({x:a.x,y:a.y+(seed?Math.sin(seed+i*4)*20:0)}));
+  const hooks=rings.map(a=>({x:a.x,y:a.y+(seed?Math.sin(seed+a.phase)*20:0)}));
   return {gx:0,gy:-244,gvx:0,gvy:0,beat:0,bank:0,entry:0,fall:0,seed,total,hooks,paths:[],def,count,max,life:max,hp:total,state:'fight',x:-205,y:0,vx:0,vy:0,t:0,stride:0,facing:1,
     anchor:null,rope:0,shots:[],blades:[],cooldown:0,flash:0,recoil:0,turn:0,cycle:0,
     strike:0,dash:0,rest:0,target:0,angle:0,pressed:false,exposed:false};
